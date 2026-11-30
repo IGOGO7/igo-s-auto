@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+.workbuddy/
+
+# 构建产物 / 大文件
+dist/
+build/
+*.exe
+igo-s-auto-source.zip
+选股L盯盘-完整源码-*.zip
+source_for_gemini.md
+
+# 备份 / 日志
+*.bak
+*.bak-*
+*.poisoned.bak
+*.log
+s_rank_errors.log

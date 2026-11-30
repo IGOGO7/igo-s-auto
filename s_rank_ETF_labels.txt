@@ -1,0 +1,21 @@
+# ETF 中文含义（ETF 页股票列显示）
+# 格式：代码=含义；改完保存后重启动程序生效。程序只读此文件，不会写回。
+US.IGV=软件ETF
+US.ARKK=创新ETF
+US.XBI=生物科技ETF
+US.SMH=半导体ETF
+US.XLU=公用事业ETF
+US.XLRE=房地产ETF
+US.XLB=原材料ETF
+US.XLP=必需消费ETF
+US.XLI=工业ETF
+US.XLE=能源ETF
+US.XLV=医疗ETF
+US.XLF=金融ETF
+US.XLY=可选消费ETF
+US.XLC=通信ETF
+US.XLK=科技ETF
+US.VIXY=VIX期货ETF
+US.IWM=罗素2000ETF
+US.QQQ=纳指100ETF
+US.SPY=标普500ETF

@@ -1,0 +1,584 @@
+# ============================================================
+# 个股自定义概念表（2026-11-04 重排：科技细分 / 其他行业大概念）
+# 写法：代码=概念名；同名概念进同一栏；自建主题（★锁定）不会被本表覆盖
+#
+# 分类原则：
+# 1. 科技保持细分（AI芯片/存储/光通信/AI软件/AI电力…），因为这是主要交易方向；
+# 2. 非科技合并成大概念（医疗健康/消费/金融/能源/材料/工业/地产/电信/传统电力）；
+# 3. 一只股票只归一个板块；界面不按概念分栏，板块只用于「各板块最强」评选与名称角标；
+# 4. Crypto（BTC 相关）单独一类。
+# ============================================================
+
+# ========================================
+# AI / 半导体
+# ========================================
+
+# AI芯片
+US.NVDA=AI芯片
+US.AMD=AI芯片
+US.AVGO=AI芯片
+US.ARM=AI芯片
+US.QCOM=AI芯片
+US.ADI=AI芯片
+US.TXN=AI芯片
+US.NXPI=AI芯片
+US.MCHP=AI芯片
+US.ON=AI芯片
+US.ALGM=AI芯片
+US.SITM=AI芯片
+US.INTC=AI芯片
+US.WOLF=AI芯片
+
+# 存储
+US.MU=存储
+US.SNDK=存储
+US.SKHY=存储
+US.WDC=存储
+US.STX=存储
+US.SIMO=存储
+
+# 光通信
+US.MRVL=光通信
+US.CRDO=光通信
+US.LITE=光通信
+US.COHR=光通信
+US.CIEN=光通信
+US.AAOI=光通信
+US.INOD=光通信
+US.FN=光通信
+US.POET=光通信
+US.LUMN=光通信
+
+# AI服务器
+US.SMCI=AI服务器
+US.DELL=AI服务器
+US.HPE=AI服务器
+US.CLS=AI服务器
+US.SANM=AI服务器
+US.FLEX=AI服务器
+
+# 半导体设备
+US.AMAT=半导体设备
+US.LRCX=半导体设备
+US.KLAC=半导体设备
+US.ASML=半导体设备
+US.TER=半导体设备
+US.ACLS=半导体设备
+US.ENTG=半导体设备
+US.MKSI=半导体设备
+US.ONTO=半导体设备
+US.NVMI=半导体设备
+US.AXTI=半导体设备
+US.AMKR=半导体设备
+US.KLIC=半导体设备
+US.AEHR=半导体设备
+
+# ========================================
+# AI / 软件与云
+# ========================================
+
+# AI软件
+US.PLTR=AI软件
+US.MSFT=AI软件
+US.GOOGL=AI软件
+US.GOOG=AI软件
+US.ORCL=AI软件
+US.SNOW=AI软件
+US.NOW=AI软件
+US.CRM=AI软件
+US.ADBE=AI软件
+US.INTU=AI软件
+US.WDAY=AI软件
+US.PATH=AI软件
+US.SOUN=AI软件
+US.BBAI=AI软件
+US.AI=AI软件
+US.SAP=AI软件
+US.TEAM=AI软件
+US.HUBS=AI软件
+US.VEEV=AI软件
+US.PAYC=AI软件
+US.ZM=AI软件
+US.DOCU=AI软件
+US.FROG=AI软件
+US.IBM=AI软件
+US.ACN=AI软件
+US.CTSH=AI软件
+US.GLOB=AI软件
+US.VRSN=AI软件
+US.DT=AI软件
+
+# 云计算
+US.AMZN=云计算
+US.DDOG=云计算
+US.MDB=云计算
+US.NET=云计算
+US.FIVN=云计算
+US.ESTC=云计算
+US.DOCN=云计算
+
+# AI算力云
+US.CRWV=AI算力云
+US.NBIS=AI算力云
+US.APLD=AI算力云
+US.BABA=AI算力云
+
+# 网络安全
+US.CRWD=网络安全
+US.PANW=网络安全
+US.ZS=网络安全
+US.FTNT=网络安全
+US.OKTA=网络安全
+US.RBRK=网络安全
+US.TENB=网络安全
+US.S=网络安全
+
+# ========================================
+# AI / 平台与前沿
+# ========================================
+
+# 消费科技
+US.AAPL=消费科技
+US.SONY=消费科技
+US.LOGI=消费科技
+US.GPRO=消费科技
+US.PDD=消费科技
+US.JD=消费科技
+US.MELI=消费科技
+US.CPNG=消费科技
+US.ETSY=消费科技
+US.W=消费科技
+US.CART=消费科技
+US.SHOP=消费科技
+US.EBAY=消费科技
+US.CHWY=消费科技
+US.UBER=消费科技
+
+# 游戏
+US.RBLX=游戏
+US.EA=游戏
+US.TTWO=游戏
+US.U=游戏
+US.NTES=游戏
+US.TCEHY=游戏
+US.PLTK=游戏
+US.GME=游戏
+
+# 社交媒体
+US.META=社交媒体
+US.RDDT=社交媒体
+US.SNAP=社交媒体
+US.PINS=社交媒体
+
+# 流媒体
+US.NFLX=流媒体
+US.SPOT=流媒体
+US.ROKU=流媒体
+US.DIS=流媒体
+US.WBD=流媒体
+
+# AI广告
+US.APP=AI广告
+US.TTD=AI广告
+US.MGNI=AI广告
+US.PUBM=AI广告
+
+# 网络设备
+US.ANET=网络设备
+US.CSCO=网络设备
+US.JNPR=网络设备
+US.UI=网络设备
+US.CMBM=网络设备
+
+# 机器人
+US.SYM=机器人
+US.ISRG=机器人
+US.CGNX=机器人
+US.ZBRA=机器人
+US.SERV=机器人
+
+# 无人机
+US.RCAT=无人机
+US.ONDS=无人机
+US.AVAV=无人机
+US.DPRO=无人机
+US.UAVS=无人机
+
+# 量子
+US.IONQ=量子
+US.RGTI=量子
+US.QUBT=量子
+US.QBTS=量子
+US.ARQQ=量子
+
+# 自动驾驶
+US.TSLA=自动驾驶
+US.AUR=自动驾驶
+US.MBLY=自动驾驶
+US.LAZR=自动驾驶
+US.OUST=自动驾驶
+US.AEVA=自动驾驶
+US.INVZ=自动驾驶
+
+# 汽车
+US.RIVN=汽车
+US.LCID=汽车
+US.NIO=汽车
+US.XPEV=汽车
+US.LI=汽车
+US.F=汽车
+US.GM=汽车
+US.TM=汽车
+US.STLA=汽车
+US.HMC=汽车
+
+# ========================================
+# AI 基础设施 / 电力
+# ========================================
+
+# AI电力
+US.VRT=AI电力
+US.EQIX=AI电力
+US.DLR=AI电力
+US.ETN=AI电力
+US.GEV=AI电力
+US.PWR=AI电力
+US.HUBB=AI电力
+US.EME=AI电力
+US.STRL=AI电力
+US.JCI=AI电力
+US.BE=AI电力
+US.IRM=AI电力
+
+# ========================================
+# 能源与电力
+# ========================================
+
+# 储能
+US.ENVX=储能
+US.FLNC=储能
+US.ESS=储能
+US.IONR=储能
+US.FREY=储能
+
+# 核能
+US.OKLO=核能
+US.NNE=核能
+US.SMR=核能
+US.LEU=核能
+US.BWXT=核能
+US.CCJ=核能
+US.UEC=核能
+US.DNN=核能
+US.NXE=核能
+US.URG=核能
+
+# ========================================
+# Crypto（BTC 相关）
+# ========================================
+
+# Crypto
+US.HOOD=Crypto
+US.COIN=Crypto
+US.MSTR=Crypto
+US.MARA=Crypto
+US.RIOT=Crypto
+US.CLSK=Crypto
+US.IREN=Crypto
+US.CIFR=Crypto
+US.HUT=Crypto
+US.WULF=Crypto
+US.CORZ=Crypto
+US.GLXY=Crypto
+US.CRCL=Crypto
+US.BMNR=Crypto
+
+# ========================================
+# 非科技 / 医疗健康
+# ========================================
+
+# 医疗健康
+US.LLY=医疗健康
+US.NVO=医疗健康
+US.VRTX=医疗健康
+US.REGN=医疗健康
+US.AMGN=医疗健康
+US.GILD=医疗健康
+US.MRNA=医疗健康
+US.BNTX=医疗健康
+US.BIIB=医疗健康
+US.ALNY=医疗健康
+US.CRSP=医疗健康
+US.BEAM=医疗健康
+US.EDIT=医疗健康
+US.NTLA=医疗健康
+US.VERV=医疗健康
+US.RXRX=医疗健康
+US.ABCL=医疗健康
+US.SDGR=医疗健康
+US.TEM=医疗健康
+US.DNA=医疗健康
+US.ABT=医疗健康
+US.MDT=医疗健康
+US.BSX=医疗健康
+US.SYK=医疗健康
+US.EW=医疗健康
+US.RMD=医疗健康
+US.BDX=医疗健康
+US.DXCM=医疗健康
+US.PODD=医疗健康
+US.ALGN=医疗健康
+US.HOLX=医疗健康
+US.JNJ=医疗健康
+US.UNH=医疗健康
+US.PFE=医疗健康
+US.DHR=医疗健康
+US.CI=医疗健康
+US.CAH=医疗健康
+US.NTRA=医疗健康
+
+# ========================================
+# 非科技 / 消费
+# ========================================
+
+# 消费
+US.LYFT=消费
+US.DASH=消费
+US.ABNB=消费
+US.BKNG=消费
+US.EXPE=消费
+US.TCOM=消费
+US.WMT=消费
+US.COST=消费
+US.TGT=消费
+US.TJX=消费
+US.ROST=消费
+US.DG=消费
+US.DLTR=消费
+US.KR=消费
+US.HD=消费
+US.LOW=消费
+US.NKE=消费
+US.LULU=消费
+US.DECK=消费
+US.CROX=消费
+US.ELF=消费
+US.ULTA=消费
+US.SBUX=消费
+US.MCD=消费
+US.YUM=消费
+US.CMG=消费
+US.CAVA=消费
+US.MAR=消费
+US.HLT=消费
+US.H=消费
+US.WH=消费
+US.LVS=消费
+US.WYNN=消费
+US.MGM=消费
+US.CZR=消费
+US.DKNG=消费
+US.PENN=消费
+US.KO=消费
+US.BUD=消费
+US.RACE=消费
+US.CL=消费
+US.SYY=消费
+US.STZ=消费
+
+# ========================================
+# 非科技 / 金融
+# ========================================
+
+# 金融
+US.SOFI=金融
+US.AFRM=金融
+US.BILL=金融
+US.NU=金融
+US.PAGS=金融
+US.TOST=金融
+US.IBKR=金融
+US.SCHW=金融
+US.V=金融
+US.MA=金融
+US.PYPL=金融
+US.FI=金融
+US.FIS=金融
+US.GPN=金融
+US.AXP=金融
+US.CME=金融
+US.ICE=金融
+US.CBOE=金融
+US.NDAQ=金融
+US.JPM=金融
+US.BAC=金融
+US.WFC=金融
+US.C=金融
+US.PNC=金融
+US.TFC=金融
+US.USB=金融
+US.BK=金融
+US.STT=金融
+US.KEY=金融
+US.RF=金融
+US.FITB=金融
+US.GS=金融
+US.MS=金融
+US.BLK=金融
+US.BX=金融
+US.KKR=金融
+US.APO=金融
+US.ARES=金融
+US.BRK.B=金融
+US.PGR=金融
+US.CB=金融
+US.TRV=金融
+US.ALL=金融
+US.AIG=金融
+US.MET=金融
+US.PRU=金融
+US.AFL=金融
+US.BNY=金融
+US.FISV=金融
+
+# ========================================
+# 非科技 / 能源
+# ========================================
+
+# 能源
+US.XOM=能源
+US.CVX=能源
+US.COP=能源
+US.OXY=能源
+US.EOG=能源
+US.FANG=能源
+US.DVN=能源
+US.APA=能源
+US.EQT=能源
+US.CTRA=能源
+US.WMB=能源
+US.KMI=能源
+US.OKE=能源
+US.LNG=能源
+US.SLB=能源
+US.HAL=能源
+US.BKR=能源
+
+# ========================================
+# 非科技 / 材料
+# ========================================
+
+# 材料
+US.NEM=材料
+US.GOLD=材料
+US.AEM=材料
+US.KGC=材料
+US.WPM=材料
+US.FNV=材料
+US.FCX=材料
+US.SCCO=材料
+US.TECK=材料
+US.RIO=材料
+US.BHP=材料
+US.ALB=材料
+US.LAC=材料
+US.SGML=材料
+US.PLL=材料
+US.ATLX=材料
+US.MP=材料
+
+# ========================================
+# 非科技 / 工业
+# ========================================
+
+# 工业
+US.SPCX=工业
+US.RKLB=工业
+US.ASTS=工业
+US.LUNR=工业
+US.PL=工业
+US.BKSY=工业
+US.RDW=工业
+US.ROK=工业
+US.EMR=工业
+US.HON=工业
+US.PH=工业
+US.ACHR=工业
+US.JOBY=工业
+US.EVEX=工业
+US.LMT=工业
+US.NOC=工业
+US.RTX=工业
+US.GD=工业
+US.LHX=工业
+US.HII=工业
+US.KTOS=工业
+US.CACI=工业
+US.LDOS=工业
+US.SAIC=工业
+US.HWM=工业
+US.TDG=工业
+US.TXT=工业
+US.CAT=工业
+US.DE=工业
+US.CMI=工业
+US.PCAR=工业
+US.URI=工业
+US.FAST=工业
+US.ACM=工业
+US.J=工业
+US.FLR=工业
+US.MTZ=工业
+US.DAL=工业
+US.UAL=工业
+US.LUV=工业
+US.AAL=工业
+US.JBLU=工业
+US.UPS=工业
+US.FDX=工业
+US.ODFL=工业
+US.MMM=工业
+US.NUE=工业
+US.ALLE=工业
+
+# ========================================
+# 非科技 / 地产
+# ========================================
+
+# 地产
+US.PLD=地产
+US.O=地产
+US.VICI=地产
+US.WELL=地产
+US.AMT=地产
+US.CCI=地产
+US.SPG=地产
+US.PSA=地产
+US.AVB=地产
+US.EQR=地产
+
+# ========================================
+# 非科技 / 电信
+# ========================================
+
+# 电信
+US.T=电信
+US.VZ=电信
+US.TMUS=电信
+US.CMCSA=电信
+US.CHTR=电信
+
+# ========================================
+# 能源与电力
+# ========================================
+
+# 传统电力
+US.CEG=传统电力
+US.VST=传统电力
+US.NEE=传统电力
+US.ETR=传统电力
+US.DUK=传统电力
+US.SO=传统电力
+US.NGG=传统电力
+US.SRE=传统电力
+US.XEL=传统电力

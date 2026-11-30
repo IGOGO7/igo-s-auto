@@ -1,0 +1,438 @@
+{
+  "session_day": "2026-11-30",
+  "source": "TraderTV Watchlist - November 30, 2026",
+  "catalysts": {
+    "US.AAPL": {
+      "label": "反诉苹果",
+      "text": "OpenAI反诉苹果，指控其窃取商业机密并施压硬件供应商不参与自家AI设备研发。此前苹果曾起诉OpenAI挖走员工获取技术，双方在AI消费硬件领域的法律战升级。",
+      "en": "OpenAI countersued Apple, accusing the company of stealing trade secrets and pressuring hardware suppliers not to work on its upcoming AI-powered devices. The legal battle escalates after Apple previously sued OpenAI for allegedly poaching employees to gain access to its technology, highlighting growing competition in AI-enabled consumer hardware.",
+      "move": "-0.17%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.AMZN": {
+      "label": "自售AI芯片",
+      "text": "彭博称亚马逊拟直接向客户销售Trainium AI芯片，在非AWS数据中心测试并兼容第三方网络设备，首批预计2027年末出货；公司返聘前AWS高管负责销售，贝佐斯看好芯片成为第四大业务。",
+      "en": "Bloomberg reported that the company is preparing to sell its Trainium AI chips directly to customers, testing them in non-AWS data centers and developing compatibility with third-party networking equipment, with initial shipments expected in late 2027. Amazon has rehired former AWS executive Mike Clayville to lead its sales strategy and plans to initially offer complete Trainium systems, potential",
+      "move": "+1.33%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.ANT": {
+      "label": "营收高增",
+      "text": "上周五收涨近11%后盘前继续走高。分析师Jeff Pu预计11月年化营收较10月末的810亿美元增长约10%，有望达到彭博四季度218亿美元共识；澳大利亚昆士兰州暂缓批准其作为锚定租户的1.44吉瓦数据中心。",
+      "en": "Trading higher premarket after closing nearly 11% higher on Friday. The company's run-rate revenue is expected to grow approximately 10% in November from $81 billion at the end of October, according to analyst Jeff Pu. The projected growth keeps the company on track to meet Bloomberg's Q4 revenue consensus of $21.8 billion. Separately, Queensland has delayed approval of a proposed 1.44-gigawatt da",
+      "move": "+4.13%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.GOOGL": {
+      "label": "租用算力",
+      "text": "马斯克称谷歌有意向SpaceX租用更多算力。依据6月协议，谷歌已承诺至2029年6月每月支付9.2亿美元，使用约11万块英伟达GPU及相关算力基础设施。",
+      "en": "The company is interested in renting additional computing capacity from SpaceX, according to Elon Musk. Under a deal announced in June, Google is already committed to paying SpaceX $920 million monthly through June 2029 for access to approximately 110,000 Nvidia GPUs and related computing infrastructure.",
+      "move": "+1.51%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.MRNA": {
+      "label": "试验数据风险",
+      "text": "RBC在覆盖十只生物科技股时提示Moderna年底前存在下行风险，重点指向二期肾癌试验即将公布的数据；若数据令投资者与分析师失望，股价可能承压。",
+      "en": "RBC flagged potential downside risk for the stock heading into the end of the year as part of larger coverage of ten in-play biotech names. The analyst specifically pointed to risks related to impending data from Moderna's Phase 2 kidney cancer trial, noting that the stock could come under pressure should this data disappoint investos and analysts.",
+      "move": "+2.67%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.NVDA": {
+      "label": "芯片转运调查",
+      "text": "技嘉追查被指在上海发现的限制级英伟达AI服务器，溯源至2025年末发往一家未具名马来西亚客户的出货，引发出口管制技术流入中国的担忧；公司称若确认客户违约将立即停运。此前彭博报道上海数据中心出现Blackwell硬件，黄仁勋本周将在华盛顿两度作证。",
+      "en": "Gigabyte traced Nvidia AI servers containing restricted chips reportedly found in Shanghai to shipments sent to an unidentified Malaysian customer in late 2025, raising concerns about the diversion of export-controlled technology to China. The company said it did not know how the equipment reached Shanghai and would immediately suspend shipments if it determined the customer violated their agreeme",
+      "move": "-2.53%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.RBLX": {
+      "label": "上调评级",
+      "text": "D.A. Davidson将Roblox从中性上调至买入，目标价70美元，看好其AI驱动的免代码游戏创作工具。该工具可让1.38亿日活用户中更多人开发游戏，带动参与度、变现与用户增长。",
+      "en": "D.A. Davidson upgraded the stock to Buy from Neutral with a $70 price target, citing the growth potential of its AI-powered, no-code game creation tools. The tools could enable more of Roblox's 138 million daily active users to develop games, boosting engagement, monetization and user growth.",
+      "move": "+3.00%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.SPCX": {
+      "label": "否认星链指控",
+      "text": "SpaceX驳斥《华盛顿邮报》关于伊朗部队在美以打击后利用星链攻击美军的报道，称其完全虚假。公司内部调查及五角大楼均无证据显示星链被伊朗军方使用，与报道所称两起未经授权使用相矛盾。",
+      "en": "SpaceX denied a Washington Post report alleging Iranian forces used Starlink satellite internet in attacks against US forces following US-Israeli strikes on Iran, calling the claims \"patently false.\" The company said it had no evidence from internal investigations or the Pentagon that Starlink was used by Iranian forces, contradicting the report's account of two alleged unauthorized uses.",
+      "move": "-2.10%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.TSLA": {
+      "label": "合并传闻",
+      "text": "《华尔街日报》称SpaceX与特斯拉正接近潜在3.4万亿美元合并，马斯克核心圈层将主导交易条款。顾问与投资者认为特斯拉股东或要求至少20%溢价，按上周五400美元收盘价计算报价约480美元。",
+      "en": "The Wall Street Journal reported that SpaceX and Tesla are moving closer to a potential $3.4 trillion merger, with Elon Musk's inner circle expected to play a central role in determining the deal's terms. Advisers and investors believe Tesla shareholders may require a premium of at least 20%, implying an offer price of roughly $480 per share based on Friday's $400 close.",
+      "move": "+2.67%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.USO": {
+      "label": "油价月线承压",
+      "text": "布伦特与WTI周一料走高，但中东出口恢复令全球供应过剩预期升温，两油价11月仍累计下跌约20%。OPEC+未就关键产量议题达成一致，油轮与沙特能源设施遇袭限制跌幅。",
+      "en": "While Brent crude and WTI are poised to trade higher on Monday, both benchmarks remain on track for roughly 20% declines in November as recovering Middle East exports fuel expectations of a global supply surplus. OPEC+ failed to reach agreement on key production issues, while ongoing attacks on tankers and Saudi energy infrastructure in the region have helped limit further price declines.",
+      "move": "+0.83%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.VESI": {
+      "label": "无消息跳空",
+      "text": "无明显消息跳空大涨。公司于2026年11月19日通过与Black Hawk Acquisition Corp合并上市，市值仅1187万美元，流通股368万股，属小盘低流通标的。",
+      "en": "Gapping up on no apparent news. The company went public via a business combination with Black Hawk Acquisition Corp on November 19, 2026. Vesicor has a market capitalization of $11.87 million and a float of 3.68 million shares.",
+      "move": "+57.48%",
+      "kind": "focus",
+      "theme": ""
+    },
+    "US.JD": {
+      "label": "无个股消息",
+      "text": "盘前下跌1.0%，未发现明确的个股催化因素，走势可能受板块或大盘情绪影响。",
+      "en": "No company-specific reason was identified for the current premarket move.",
+      "move": "-1.0%",
+      "kind": "tape",
+      "theme": ""
+    },
+    "US.META": {
+      "label": "无个股消息",
+      "text": "盘前上涨0.6%，未发现明确的个股催化因素，跟随大型科技股整体偏强表现。",
+      "en": "No company-specific reason was identified for the current premarket move.",
+      "move": "+0.6%",
+      "kind": "tape",
+      "theme": ""
+    },
+    "US.MSFT": {
+      "label": "无个股消息",
+      "text": "盘前小幅下跌0.4%，未发现明确的个股催化因素，波动主要来自市场整体情绪。",
+      "en": "No company-specific reason was identified for the current premarket move.",
+      "move": "-0.4%",
+      "kind": "tape",
+      "theme": ""
+    },
+    "US.MSTR": {
+      "label": "无个股消息",
+      "text": "盘前下跌1.7%，未发现明确的个股催化因素，或与比特币等风险资产走弱有关。",
+      "en": "No company-specific reason was identified for the current premarket move.",
+      "move": "-1.7%",
+      "kind": "tape",
+      "theme": ""
+    },
+    "US.MU": {
+      "label": "芯片联动",
+      "text": "盘前上涨4.6%，与半导体板块整体走强同步，尚无确认的公司特定驱动因素。",
+      "en": "Shares rise alongside a broader advance in semiconductor stocks; a company-specific driver has not been established.",
+      "move": "+4.6%",
+      "kind": "tape",
+      "theme": ""
+    },
+    "US.ACN": {
+      "label": "收购股权",
+      "text": "埃森哲将收购德国汽车工程公司IAV的70%股权，加码汽车与工程咨询业务布局。",
+      "en": "Taking a 70% stake in German auto engineering firm IAV.",
+      "move": "",
+      "kind": "quick",
+      "theme": ""
+    },
+    "US.AFRM": {
+      "label": "上调评级",
+      "text": "UPS将Affirm上调至买入评级，目标价90美元。",
+      "en": "Upgraded by UPS to Buy with $90 PT.",
+      "move": "",
+      "kind": "quick",
+      "theme": ""
+    },
+    "US.ASML": {
+      "label": "法案风险",
+      "text": "摩根大通估算，若美国MATCH法案签署成法，阿斯麦2028年营收可能损失约10%。",
+      "en": "JPMorgan estimates the company could lose ~10% of its 2028 should the US MATCH Act be signed into law.",
+      "move": "",
+      "kind": "quick",
+      "theme": ""
+    },
+    "US.LOGI": {
+      "label": "下调评级",
+      "text": "摩根大通将罗技从中性下调至减持，目标价79美元。",
+      "en": "Downgraded from Neutral to Underweight by JPMorgan with $79 PT.",
+      "move": "",
+      "kind": "quick",
+      "theme": ""
+    },
+    "US.AMD": {
+      "label": "芯片联动",
+      "text": "美光及多家半导体同行随纳指期货走高，支撑科技股整体修复的解读，但缺乏个股层面因果证据。芯片股上涨广度使科技风险偏好成为开盘关键，需观察现货开盘后涨势能否延续并扩散至硬件供应商。",
+      "en": "Micron and several semiconductor peers advance alongside Nasdaq futures. The shared move supports a broader technology recovery reading; company-specific causality is not established. Why it matters: The breadth of chip gains makes technology risk appetite a central influence on the opening session. What to watch: Whether the semiconductor advance holds at the cash open and extends across hardware",
+      "move": "",
+      "kind": "theme",
+      "theme": "Chip stocks advance as Nasdaq futures rise"
+    },
+    "US.AVGO": {
+      "label": "芯片联动",
+      "text": "美光及多家半导体同行随纳指期货走高，支撑科技股整体修复的解读，但缺乏个股层面因果证据。芯片股上涨广度使科技风险偏好成为开盘关键，需观察现货开盘后涨势能否延续并扩散至硬件供应商。",
+      "en": "Micron and several semiconductor peers advance alongside Nasdaq futures. The shared move supports a broader technology recovery reading; company-specific causality is not established. Why it matters: The breadth of chip gains makes technology risk appetite a central influence on the opening session. What to watch: Whether the semiconductor advance holds at the cash open and extends across hardware",
+      "move": "",
+      "kind": "theme",
+      "theme": "Chip stocks advance as Nasdaq futures rise"
+    },
+    "US.BATL": {
+      "label": "同主题联动",
+      "text": "与油价/能源板块同一主题联动：中东出口恢复引发供应过剩预期，油价11月累计大跌约20%，油轮与沙特设施遇袭限制下行。",
+      "en": "与 MRNA 同一主题联动",
+      "move": "",
+      "kind": "theme",
+      "theme": ""
+    },
+    "US.CVX": {
+      "label": "同主题联动",
+      "text": "与油价/能源板块同一主题联动：中东出口恢复引发供应过剩预期，油价11月累计大跌约20%，油轮与沙特设施遇袭限制下行。",
+      "en": "与 MRNA 同一主题联动",
+      "move": "",
+      "kind": "theme",
+      "theme": ""
+    },
+    "US.DVN": {
+      "label": "同主题联动",
+      "text": "与油价/能源板块同一主题联动：中东出口恢复引发供应过剩预期，油价11月累计大跌约20%，油轮与沙特设施遇袭限制下行。",
+      "en": "与 MRNA 同一主题联动",
+      "move": "",
+      "kind": "theme",
+      "theme": ""
+    },
+    "US.KLAC": {
+      "label": "芯片联动",
+      "text": "美光及多家半导体同行随纳指期货走高，支撑科技股整体修复的解读，但缺乏个股层面因果证据。芯片股上涨广度使科技风险偏好成为开盘关键，需观察现货开盘后涨势能否延续并扩散至硬件供应商。",
+      "en": "Micron and several semiconductor peers advance alongside Nasdaq futures. The shared move supports a broader technology recovery reading; company-specific causality is not established. Why it matters: The breadth of chip gains makes technology risk appetite a central influence on the opening session. What to watch: Whether the semiconductor advance holds at the cash open and extends across hardware",
+      "move": "",
+      "kind": "theme",
+      "theme": "Chip stocks advance as Nasdaq futures rise"
+    },
+    "US.MRVL": {
+      "label": "芯片联动",
+      "text": "美光及多家半导体同行随纳指期货走高，支撑科技股整体修复的解读，但缺乏个股层面因果证据。芯片股上涨广度使科技风险偏好成为开盘关键，需观察现货开盘后涨势能否延续并扩散至硬件供应商。",
+      "en": "Micron and several semiconductor peers advance alongside Nasdaq futures. The shared move supports a broader technology recovery reading; company-specific causality is not established. Why it matters: The breadth of chip gains makes technology risk appetite a central influence on the opening session. What to watch: Whether the semiconductor advance holds at the cash open and extends across hardware",
+      "move": "",
+      "kind": "theme",
+      "theme": "Chip stocks advance as Nasdaq futures rise"
+    },
+    "US.OXY": {
+      "label": "同主题联动",
+      "text": "与油价/能源板块同一主题联动：中东出口恢复引发供应过剩预期，油价11月累计大跌约20%，油轮与沙特设施遇袭限制下行。",
+      "en": "与 MRNA 同一主题联动",
+      "move": "",
+      "kind": "theme",
+      "theme": ""
+    },
+    "US.TPET": {
+      "label": "同主题联动",
+      "text": "与油价/能源板块同一主题联动：中东出口恢复引发供应过剩预期，油价11月累计大跌约20%，油轮与沙特设施遇袭限制下行。",
+      "en": "与 MRNA 同一主题联动",
+      "move": "",
+      "kind": "theme",
+      "theme": ""
+    },
+    "US.XOM": {
+      "label": "同主题联动",
+      "text": "与油价/能源板块同一主题联动：中东出口恢复引发供应过剩预期，油价11月累计大跌约20%，油轮与沙特设施遇袭限制下行。",
+      "en": "与 MRNA 同一主题联动",
+      "move": "",
+      "kind": "theme",
+      "theme": ""
+    },
+    "US.AVXL": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.BOSC": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.CANG": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.CHA": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.DAVA": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.DGNX": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.DOYU": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.DRVN": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.GSHD": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.HMR": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.LITB": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.MENS": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.MOB": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.NAT": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.NNE": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.PWRL": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.PXS": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.RBRK": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.REVFF": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.RGCO": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.SIDU": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.TRX": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.UXIN": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘前财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    },
+    "US.ZENA": {
+      "label": "今日财报",
+      "text": "今日公布财报",
+      "en": "今日盘后财报",
+      "move": "",
+      "kind": "earnings",
+      "theme": ""
+    }
+  }
+}
