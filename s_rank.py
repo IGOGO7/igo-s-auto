@@ -83,6 +83,7 @@ Ctrl 多选右键：移到主题/概念、新建主题并移入、移到未分�
 和 igo.py / 原版 igo-s 不要同时写回排序。
 """
 
+import json
 import math
 import os
 import re
@@ -244,6 +245,10 @@ KLINE_CHECK_MS = 3_000
 ALERT_PRICES_FILE = BASE_DIR / "s_rank_alert_prices.txt"
 ALERT_POLL_MS = 10_000
 ALERT_BASE_REFRESH_MS = 300_000
+# 提醒轮询只在正常盘窗口内拉 1M K（09:26~16:05 ET，含收盘后 5 分钟缓冲）；
+# 盘前/盘后/夜间 filter_regular_bars 会丢弃 100% K 线，跳过轮询可省下大量无效连接与请求。
+ALERT_POLL_START = datetime.strptime("09:26:00", "%H:%M:%S").time()
+ALERT_POLL_END = datetime.strptime("16:05:00", "%H:%M:%S").time()
 # 轮询每次取几根 1 分钟 K。
 # 必须 ≥ 8：上破熄灭要用「5 分钟 K 收盘」，得先凑出一个**完整**的 5 分钟周期
 # （5 根）+ 当前周期里已收盘的几根，4 根不够分组就永远判不出熄灭。
@@ -255,6 +260,105 @@ ALERT_POLL_BARS = 8
 # 所以持续破位会一直闪，不会闪完 60 秒就沉默。
 ALERT_FLASH_MS = 60_000
 ALERT_FLASH_INTERVAL_MS = 400
+
+# ---- 外部配置文件（config.json）：常用参数可视化/文件化，改参数不用改源码 ----
+CONFIG_FILE = BASE_DIR / "config.json"
+DEFAULT_CONFIG = {
+    "futu_host": "127.0.0.1",
+    "futu_port": 11111,
+    "futu_long_group_name": "L",
+    "futu_etf_group_name": "ETF",
+    "screen_min_price": 30.0,
+    "screen_min_market_val_b": 10.0,
+    "screen_min_pre_turnover_m": 20.0,
+    "lqual_min_market_val_b": 20.0,
+    "lqual_min_avg_volume_m": 5.0,
+    "lqual_avg_days": 20,
+    "pm_refresh_seconds": 30,
+    "alert_poll_seconds": 10,
+    "alert_flash_seconds": 60,
+}
+
+
+def _coerce_config(raw):
+    cfg = dict(DEFAULT_CONFIG)
+    if not isinstance(raw, dict):
+        return cfg
+    str_keys = ("futu_host", "futu_long_group_name", "futu_etf_group_name")
+    int_keys = ("futu_port", "lqual_avg_days", "pm_refresh_seconds", "alert_poll_seconds", "alert_flash_seconds")
+    float_keys = (
+        "screen_min_price",
+        "screen_min_market_val_b",
+        "screen_min_pre_turnover_m",
+        "lqual_min_market_val_b",
+        "lqual_min_avg_volume_m",
+    )
+    for k in str_keys:
+        v = str(raw.get(k, cfg[k]) or "").strip()
+        if v:
+            cfg[k] = v
+    for k in int_keys:
+        try:
+            v = int(float(raw.get(k, cfg[k])))
+            if v > 0:
+                cfg[k] = v
+        except (TypeError, ValueError):
+            pass
+    for k in float_keys:
+        try:
+            v = float(raw.get(k, cfg[k]))
+            if v >= 0:
+                cfg[k] = v
+        except (TypeError, ValueError):
+            pass
+    return cfg
+
+
+def save_app_config(cfg, path=CONFIG_FILE):
+    clean = _coerce_config(cfg)
+    text = json.dumps(clean, ensure_ascii=False, indent=2) + "\n"
+    Path(path).write_text(text, encoding="utf-8")
+    return clean
+
+
+def load_app_config(path=CONFIG_FILE):
+    p = Path(path)
+    if not p.exists():
+        try:
+            return save_app_config(DEFAULT_CONFIG, p)
+        except OSError:
+            return dict(DEFAULT_CONFIG)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        return _coerce_config(raw)
+    except Exception as error:
+        print(f"读取 {p.name} 失败，已使用默认配置：{error}")
+        return dict(DEFAULT_CONFIG)
+
+
+def apply_app_config(cfg):
+    global FUTU_HOST, FUTU_PORT, FUTU_LONG_GROUP_NAME
+    global SCREEN_MIN_PRICE, SCREEN_MIN_MARKET_VAL, SCREEN_MIN_PRE_TURNOVER
+    global LQUAL_MIN_MARKET_VAL, LQUAL_MIN_AVG_VOLUME, LQUAL_AVG_DAYS
+    global PM_REFRESH_MS, ALERT_POLL_MS, ALERT_FLASH_MS, APP_CONFIG
+    clean = _coerce_config(cfg)
+    APP_CONFIG = clean
+    FUTU_HOST = clean["futu_host"]
+    FUTU_PORT = int(clean["futu_port"])
+    FUTU_LONG_GROUP_NAME = clean["futu_long_group_name"]
+    SCREEN_MIN_PRICE = float(clean["screen_min_price"])
+    SCREEN_MIN_MARKET_VAL = float(clean["screen_min_market_val_b"]) * 1_000_000_000
+    SCREEN_MIN_PRE_TURNOVER = float(clean["screen_min_pre_turnover_m"]) * 1_000_000
+    LQUAL_MIN_MARKET_VAL = float(clean["lqual_min_market_val_b"]) * 1_000_000_000
+    LQUAL_MIN_AVG_VOLUME = float(clean["lqual_min_avg_volume_m"]) * 1_000_000
+    LQUAL_AVG_DAYS = int(clean["lqual_avg_days"])
+    PM_REFRESH_MS = max(5, int(clean["pm_refresh_seconds"])) * 1000
+    ALERT_POLL_MS = max(3, int(clean["alert_poll_seconds"])) * 1000
+    ALERT_FLASH_MS = max(5, int(clean["alert_flash_seconds"])) * 1000
+    return clean
+
+
+APP_CONFIG = apply_app_config(load_app_config())
 # 触及闪灯 = 价格格 两色交替（600ms 一跳）。
 #   down（盘前低 / 昨低）= **橙** ↔ 浅橙：破位是风险信号，橙色最不抢眼但最不易误读。
 #   up  （触及盘前高）  = **绿** ↔ 浅绿（用户 2026-11-04 指定「触及盘前高应是绿色闪」）：
@@ -793,193 +897,27 @@ def save_alert_prices(path, mapping, session_day=None, down_map=None):
         return False
 
 
-def sanitize_group_title(value):
-    title = " ".join(str(value).replace("=", " ").split())
-    if len(title) > GROUP_TITLE_MAX_LEN:
-        title = title[:GROUP_TITLE_MAX_LEN].rstrip()
-    return title
 
 
 
-def normalize_group_id(value):
-    """规范化分组 ID。
-    - USER.*：前缀统一为 USER.，概念名保留原大小写（避免 Crypto→CRYPTO）
-    - THEME.*：前缀统一为 THEME.，后缀大写
-    """
-    text = str(value or "").strip()
-    if not text or "." not in text:
-        return None
-    prefix, suffix = text.split(".", 1)
-    prefix_upper = prefix.upper() + "."
-    if prefix_upper == USER_CONCEPT_PREFIX:
-        name = sanitize_group_title(suffix)
-        if not name:
-            return None
-        return f"{USER_CONCEPT_PREFIX}{name}"
-    if prefix_upper == CUSTOM_THEME_PREFIX:
-        # 也要过 sanitize：旧写法只 strip().upper()，"=" 等分隔符会漏进后缀，
-        # 写进概念表那行就变成 `US.X=THEME.A=B`，下次 split 直接坏格式
-        # （2026-10-25 审查 轻微④）。
-        theme_suffix = sanitize_group_title(suffix).upper()
-        if not theme_suffix:
-            return None
-        return f"{CUSTOM_THEME_PREFIX}{theme_suffix}"
-    return None
 
 
-def is_custom_group_id(value):
-    text = str(value or "").strip().upper()
-    return bool(text.startswith(CUSTOM_THEME_PREFIX))
 
 
-def is_user_group_id(value):
-    text = str(value or "").strip().upper()
-    return bool(text.startswith(USER_CONCEPT_PREFIX))
 
 
-def is_group_id(value):
-    return normalize_group_id(value) is not None
 
 
-def user_group_id_from_title(title):
-    """概念显示名 → USER.* 分组 ID（同名进同一栏）。"""
-    cleaned = sanitize_group_title(title)
-    if not cleaned:
-        return None
-    return f"{USER_CONCEPT_PREFIX}{cleaned}"
 
 
-def allocate_custom_theme_id(existing_ids):
-    used = {str(item).strip().upper() for item in (existing_ids or [])}
-    for index in range(1, MAX_CUSTOM_THEMES * 4 + 2):
-        candidate = f"{CUSTOM_THEME_PREFIX}{index}"
-        if candidate not in used:
-            return candidate
-    return None
 
 
-def load_stock_concepts(path):
-    """解析 s_rank_stock_concepts.txt → {code: 概念名}。
-
-    读不到（被 Excel/同步盘独占、编码异常）或「有内容但一条都解析不出来」时返回 **None**，
-    调用方必须保留内存里上一次的可用概念表 —— 否则会拿空表把全部 USER 分类 pop 掉并落盘。
-    文件不存在 / 本来就是空表 → 返回 {}（这是合法的空表）。
-    """
-    result = {}
-    lines = read_text_lines(path)
-    if lines is None:
-        return None
-
-    meaningful = 0
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        meaningful += 1
-        if "=" not in line:
-            continue
-        raw_code, raw_title = line.split("=", 1)
-        code = normalize_stock_code(raw_code)
-        title = sanitize_group_title(raw_title)
-        if code is None or not title:
-            continue
-        result[code] = title
-    if meaningful and not result:
-        print(f"{path.name} 有 {meaningful} 行条目但一条都解析不出来，按读取失败处理")
-        return None
-    return result
 
 
-def update_stock_concepts_in_file(path, updates):
-    """更新 s_rank_stock_concepts.txt 中的股票概念，保持文件原有结构与注释。
-
-    同一 code 在文件里出现多行时，**每一行都要更新/删除**：旧写法匹配到第一行
-    就 pop 掉，剩余行留着旧概念，load_stock_concepts 后写获胜 → 分类漂移
-    （2026-10-25 审查 中危⑦）。
-    """
-    lines = read_text_lines(path)
-    if lines is None:
-        # 读不到就绝不覆盖：原件可能是被锁住，写回会丢别人的编辑
-        return False
-
-    new_lines = []
-
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            new_lines.append(raw)
-            continue
-        raw_code, _ = line.split("=", 1)
-        code = normalize_stock_code(raw_code)
-        if code in updates:
-            new_title = updates[code]
-            if new_title:
-                new_lines.append(f"{code}={new_title}")
-            # 若 new_title 为 None / 空，则删除该行（所有匹配行都删）
-        else:
-            new_lines.append(raw)
-
-    # 文件里原本没有的 code 追加到末尾
-    present = set()
-    for raw in lines:
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        raw_code, _ = stripped.split("=", 1)
-        code = normalize_stock_code(raw_code)
-        if code is not None:
-            present.add(code)
-    added_entries = [
-        f"{code}={title}"
-        for code, title in updates.items()
-        if title and code not in present
-    ]
-    if added_entries:
-        if new_lines and new_lines[-1].strip():
-            new_lines.append("")
-        new_lines.extend(added_entries)
-
-    content = "\n".join(new_lines)
-    if content and not content.endswith("\n"):
-        content += "\n"
-    return atomic_write_text(path, content)
 
 
-def load_group_titles(path):
-    """分组显示名：USER.* / THEME.* -> 名称。"""
-    titles = {}
-    lines = read_text_lines(path)
-    if not lines:
-        return titles
-
-    for line in lines:
-        text_line = line.strip()
-        if not text_line or text_line.startswith("#") or "=" not in text_line:
-            continue
-        raw_id, raw_title = text_line.split("=", 1)
-        title = sanitize_group_title(raw_title)
-        if not title:
-            continue
-        # USER 栏用显示名生成规范 ID，顺带把旧的 USER.CRYPTO 纠成 USER.Crypto
-        if is_user_group_id(raw_id):
-            group_id = user_group_id_from_title(title)
-        else:
-            group_id = normalize_group_id(raw_id)
-        if group_id:
-            titles[group_id] = title
-    return titles
 
 
-def save_group_titles(path, titles):
-    lines = [
-        f"{group_id}={title}"
-        for group_id, title in sorted(titles.items())
-        if is_group_id(group_id) and title
-    ]
-    content = "\n".join(lines)
-    if content:
-        content += "\n"
-    atomic_write_text(path, content)
 
 
 def futu_add_batches(ordered, mode, batch_size=FUTU_GROUP_BATCH_SIZE):
@@ -1009,50 +947,8 @@ def simulate_futu_add(ordered, request_mode, server_mode, batch_size=FUTU_GROUP_
 
 
 
-def load_group_file(path):
-    """本地分组：code -> 自定义概念 USER.* 或自建 THEME.*，不写回富途。
-
-    读不到（权限/IO）→ None：调用方必须当「读取失败」处理，绝不能当空表落盘
-    （会把真实分组覆盖成空，2026-10-25 审查 中危⑤，与 load_stock_file 同一教训）。
-    """
-    lines = read_text_lines(path)
-    if lines is None:
-        return None
-    if not lines:
-        return {}
-
-    result = {}
-    for line in lines:
-        text_line = line.strip()
-        if not text_line or text_line.startswith("#"):
-            continue
-        if "=" in text_line:
-            raw_code, raw_group = text_line.split("=", 1)
-        elif "\t" in text_line:
-            raw_code, raw_group = text_line.split("\t", 1)
-        else:
-            parts = text_line.split()
-            if len(parts) != 2:
-                continue
-            raw_code, raw_group = parts
-        code = normalize_stock_code(raw_code)
-        group = normalize_group_id(raw_group)
-        if code is None or group is None:
-            continue
-        result[code] = group
-    return result
 
 
-def save_group_file(path, groups):
-    lines = [
-        f"{code}={group}"
-        for code, group in sorted(groups.items(), key=lambda item: (item[1], item[0]))
-        if is_group_id(group)
-    ]
-    content = "\n".join(lines)
-    if content:
-        content += "\n"
-    atomic_write_text(path, content)
 
 
 def short_code(code):
@@ -1108,7 +1004,7 @@ def prepare_kline_data(data):
     work = data.copy()
     work["_datetime"] = pd.to_datetime(work["time_key"], errors="coerce")
     for column in ("open", "close", "high", "low", "volume", "turnover", "last_close"):
-        if column in work.columns:
+        if column in work.columns and not pd.api.types.is_numeric_dtype(work[column]):
             work[column] = pd.to_numeric(work[column], errors="coerce")
     work = work.dropna(subset=["_datetime"])
     work = work.sort_values("_datetime").reset_index(drop=True)
@@ -1776,12 +1672,7 @@ class App:
         # 🚨 **lite 模式**（2026-11-09）：把「选股 · L」拆成一个独立小程序的开关。
         #   · 工具栏只留「条件选股 / 加入L / 富途→软件 / 软件→富途」；
         #   · 末列行内按钮不建（纯只读表）。
-        # 子类 `s_rank_lite.LiteApp` 在 super().__init__ **之前**设 `self.lite_mode = True`；
-        # 主程序不设 → 默认 False → 行为完全不变（回归测试锁住这一点）。
-        self.lite_mode = bool(getattr(self, "lite_mode", False))
-        self.root.title(
-            "选股 L · 盯盘" if self.lite_mode else "选股 + L 组 · 换手率/相对强度"
-        )
+        self.root.title("选股 + L 组 · 盯盘监控")
         self.root.configure(bg=self.APP_BG)
 
         screen_height = self.root.winfo_screenheight()
@@ -1794,56 +1685,29 @@ class App:
         self.root.attributes("-topmost", True)
 
         self.closed = False
-        # 🚨 **OpenD 预检**（2026-11-10）：富途 SDK 连不上时会**无限重试** → 程序卡死、
-        # 新手完全不知道发生了什么（以为软件坏了）。先用 socket 探一下 11111 端口，
-        # 通了再连；不通就记下来，界面明确提示「OpenD 没开」。
+        # OpenD 预检：富途 SDK 连不上时会无限重试，先用 socket 探端口。
         self.opend_available = probe_opend_port(FUTU_HOST, FUTU_PORT)
         self.ctx = OpenQuoteContext(host=FUTU_HOST, port=FUTU_PORT)
-        # ---- 名单组：L 组（做多目标）----
-        # 组键直接用牛牛组名（"L" / "S"）；self.group_key = 当前正在查看/编辑的组。
-        # stocks / stock_groups / featured_pins / futu_synced 都是 property，
-        # 自动读写「当前组」的那份数据 —— 渲染与操作逻辑无需关心组别。
         self.group_key = GROUP_L
-        # 启动时读失败的文件：在修复前**一律不写回**，否则空表会覆盖真实名单
-        # （2026-10-25 审查 中危⑤）。修复方式：关掉占用文件的程序后重启。
+        # 启动时读失败的文件：在修复前一律不写回，防止空表覆盖真实名单。
         self._read_failed_files = set()
         self._groups = {
             GROUP_L: {
                 "stocks": self._load_stock_list(L_STOCKS_FILE),
-                "groups": self._load_group_map(L_GROUPS_FILE),
-                "pins": self._load_stock_list(L_FEATURED_PINS_FILE),
                 "synced": False,
                 "stocks_file": L_STOCKS_FILE,
-                "groups_file": L_GROUPS_FILE,
-                "pins_file": L_FEATURED_PINS_FILE,
             },
             # ETF 页：本地只读镜像，启动时只读本地文件（与 L 一样不自动拉牛牛）。
             GROUP_ETF: {
                 "stocks": self._load_stock_list(ETF_STOCKS_FILE),
-                "groups": self._load_group_map(ETF_GROUPS_FILE),
-                "pins": self._load_stock_list(ETF_FEATURED_PINS_FILE),
                 "synced": False,
                 "stocks_file": ETF_STOCKS_FILE,
-                "groups_file": ETF_GROUPS_FILE,
-                "pins_file": ETF_FEATURED_PINS_FILE,
             },
         }
         # ETF 中文含义（内置表 + 可选 txt 覆盖，只读）
         self._etf_labels = load_etf_labels(ETF_LABELS_FILE)
         self.screen_stocks = self._load_stock_list(SCREEN_STOCKS_FILE)
-        self.group_titles = load_group_titles(GROUP_TITLES_FILE)
-        # 概念表可能读不到（被编辑器/同步盘独占、编码异常）：此时 concepts_available=False，
-        # apply_stock_concepts_from_file 会直接跳过，绝不拿空表把全部分类清空。
-        _loaded_concepts = load_stock_concepts(STOCK_CONCEPTS_FILE)
-        self.concepts_available = _loaded_concepts is not None
-        self.stock_concepts = _loaded_concepts or {}
         self._futu_add_mode = "block"
-        # 收敛精选/分组，并按概念表分类
-        for _key in GROUP_KEYS:
-            self.group_key = _key
-            self.prune_featured_pins()
-            self.prune_stock_groups()
-            self.apply_stock_concepts_from_file(persist=True, quiet=True)
         self.group_key = GROUP_L
         self.selected_codes = set()
         self.view_mode = VIEW_L
@@ -1918,6 +1782,10 @@ class App:
         ) = self._load_alert_prices_for_session()
         # 每票的提醒基准：pm_high / pm_low / last_reg_high / last_reg_low / last_reg_close
         self.alert_metrics = {}
+        # 当日日K缓存（昨高/昨低/昨收当日不变，避免每5分钟重复打 request_history_kline）
+        self._alert_daily_cache = {}
+        # 09:26 ET 后盘前高低已冻结的票集合（避免每5分钟重复拉 1000 根 1M K）
+        self._alert_pm_locked = set()
         # 下破去重：每票记「上次判定依据的那根 K」+ 是否已报过（换根才允许再报）
         self.alert_last_bar = {}
         # 上破常亮状态：{code: True/False}，只认已收盘的 1 分钟 K。
@@ -2013,21 +1881,9 @@ class App:
     def stocks(self, value):
         self._groups[self.group_key]["stocks"] = list(value)
 
-    @property
-    def stock_groups(self):
-        return self._groups[self.group_key]["groups"]
 
-    @stock_groups.setter
-    def stock_groups(self, value):
-        self._groups[self.group_key]["groups"] = dict(value)
 
-    @property
-    def featured_pins(self):
-        return self._groups[self.group_key]["pins"]
 
-    @featured_pins.setter
-    def featured_pins(self, value):
-        self._groups[self.group_key]["pins"] = list(value)
 
     @property
     def futu_synced(self):
@@ -2120,17 +1976,6 @@ class App:
             return []
         return value
 
-    def _load_group_map(self, path):
-        """读本地分组；读失败时记进 _read_failed_files 并按空表启动。"""
-        value = load_group_file(path)
-        if value is None:
-            self._read_failed_files.add(path)
-            print(
-                f"{path.name} 读取失败：已按空表启动，修复前不会写回该文件"
-                "（请关掉占用它的程序，如 Excel/同步盘，然后重启）"
-            )
-            return {}
-        return value
 
     def _save_stock_list(self, path, stocks, raw=False):
         """写名单文件；该文件启动时读失败过 → 拒绝写回（防空表覆盖真名单）。
@@ -2148,16 +1993,6 @@ class App:
             return atomic_write_text(path, stocks)
         return save_stock_file(path, stocks)
 
-    def _save_group_map_file(self, path, groups):
-        """写本地分组文件；该文件启动时读失败过 → 拒绝写回。"""
-        if path in self._read_failed_files:
-            self.set_sync_status(
-                f"{path.name} 启动时读取失败，已停止写回以防覆盖真实分组；"
-                "请重启程序恢复",
-                error=True,
-            )
-            return False
-        return save_group_file(path, groups)
 
     def group_view(self, key=None):
         return VIEW_FOR_GROUP[key or self.group_key]
@@ -2168,55 +2003,13 @@ class App:
             self._groups[key]["stocks_file"], self._groups[key]["stocks"]
         )
 
-    def save_group_pins(self, key=None):
-        key = key or self.group_key
-        return self._save_stock_list(
-            self._groups[key]["pins_file"], self._groups[key]["pins"]
-        )
 
-    def save_group_map(self, key=None):
-        key = key or self.group_key
-        return self._save_group_map_file(
-            self._groups[key]["groups_file"], self._groups[key]["groups"]
-        )
 
     def is_pool_view(self):
         """名单页（L 组）。"""
         return self.view_mode in POOL_VIEWS
 
-    def apply_concepts_for_group(self, key):
-        """把概念表套用到指定组（切组/加票时保证分类一致）；返回变更只数。"""
-        if key not in self._groups:
-            return 0
-        previous = self.group_key
-        self.group_key = key
-        try:
-            # 每次重读文件：改完概念表，切个组就能立刻生效
-            self.reload_concepts_from_file(quiet=True)
-            self.prune_featured_pins()
-            self.prune_stock_groups()
-            return self.apply_stock_concepts_from_file(persist=True, quiet=True)
-        finally:
-            self.group_key = previous
 
-    def reload_concepts_from_file(self, quiet=True):
-        """重读概念表；读失败保留内存里上一次可用的表，返回 False。
-
-        这是「概念表被占用时把全部 USER 分类清空」那个坑的根因修复：
-        旧代码把读失败当空表（{}），随后 apply 一路 pop 掉所有 USER 分组并落盘。
-        """
-        loaded = load_stock_concepts(STOCK_CONCEPTS_FILE)
-        if loaded is None:
-            self.concepts_available = False
-            if not quiet and hasattr(self, "set_sync_status"):
-                self.set_sync_status(
-                    "概念表读取失败（可能被编辑器/同步盘占用），已保留上次分类",
-                    error=True,
-                )
-            return False
-        self.stock_concepts = loaded
-        self.concepts_available = True
-        return True
 
     def _make_action_button(self, parent, text, command, *, primary=False, fg=None):
         """现代扁平按钮：无边框、10x5 留白、鼠标移入换底色。
@@ -2256,6 +2049,85 @@ class App:
         button.bind("<Enter>", _enter)
         button.bind("<Leave>", _leave)
         return button
+
+    def open_settings_dialog(self):
+        """可视化编辑 config.json 参数，保存后立即生效（OpenD 端口变更需重启）。"""
+        if self.closed:
+            return
+        win = tk.Toplevel(self.root)
+        win.title("参数设置（config.json）")
+        win.configure(bg=self.APP_BG)
+        win.resizable(False, False)
+        win.transient(self.root)
+        win.grab_set()
+
+        fields = [
+            ("futu_host", "OpenD 地址", str),
+            ("futu_port", "OpenD 端口", int),
+            ("futu_long_group_name", "牛牛 L 组名", str),
+            ("screen_min_price", "选股最低股价 ($)", float),
+            ("screen_min_market_val_b", "选股最低市值 (亿美元)", float),
+            ("screen_min_pre_turnover_m", "选股最低盘前成交额 (百万$)", float),
+            ("lqual_min_market_val_b", "L组达标市值 (亿美元)", float),
+            ("lqual_min_avg_volume_m", "L组达标日均量 (百万股)", float),
+            ("lqual_avg_days", "L组均量统计天数", int),
+            ("pm_refresh_seconds", "快照刷新间隔 (秒)", int),
+            ("alert_poll_seconds", "提醒轮询间隔 (秒)", int),
+            ("alert_flash_seconds", "提醒闪灯时长 (秒)", int),
+        ]
+
+        current = load_app_config()
+        vars_map = {}
+        body = tk.Frame(win, bg=self.APP_BG, padx=14, pady=10)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        for idx, (key, label, _typ) in enumerate(fields):
+            tk.Label(
+                body, text=label, bg=self.APP_BG, fg=self.TEXT_PRIMARY,
+                font=FONT_AUX, anchor="w",
+            ).grid(row=idx, column=0, sticky="w", pady=3, padx=(0, 10))
+            var = tk.StringVar(value=str(current.get(key, DEFAULT_CONFIG[key])))
+            vars_map[key] = var
+            tk.Entry(
+                body, textvariable=var, width=16, font=FONT_NUM_AUX,
+            ).grid(row=idx, column=1, sticky="ew", pady=3)
+
+        def _reset_defaults():
+            for key, var in vars_map.items():
+                var.set(str(DEFAULT_CONFIG[key]))
+
+        def _save():
+            old_host, old_port = FUTU_HOST, FUTU_PORT
+            payload = dict(current)
+            for key, label, typ in fields:
+                raw_val = vars_map[key].get().strip()
+                try:
+                    val = typ(raw_val)
+                    if typ in (int, float) and val < 0:
+                        raise ValueError("must be >= 0")
+                    if typ is str and not val:
+                        raise ValueError("cannot be empty")
+                except ValueError:
+                    messagebox.showerror("参数错误", f"「{label}」格式无效：{raw_val}", parent=win)
+                    return
+                payload[key] = val
+            try:
+                saved = save_app_config(payload)
+            except OSError as error:
+                messagebox.showerror("保存失败", f"无法写入 config.json：{error}", parent=win)
+                return
+            apply_app_config(saved)
+            win.destroy()
+            if saved["futu_host"] != old_host or saved["futu_port"] != old_port:
+                self.set_sync_status("参数已保存到 config.json（OpenD 地址/端口修改需重启生效）")
+            else:
+                self.set_sync_status("参数已保存到 config.json 并立即生效")
+
+        footer = tk.Frame(win, bg=self.APP_BG, padx=14, pady=(0, 12))
+        footer.pack(fill=tk.X)
+        self._make_action_button(footer, "恢复默认", _reset_defaults).pack(side=tk.LEFT)
+        self._make_action_button(footer, "取消", win.destroy).pack(side=tk.RIGHT, padx=(6, 0))
+        self._make_action_button(footer, "保存", _save, primary=True).pack(side=tk.RIGHT)
 
     def build_ui(self):
         header = tk.Frame(self.root, bg=self.APP_BG)
@@ -2310,6 +2182,20 @@ class App:
         self.etf_tab_label.bind(
             "<Button-1>", lambda _e: self.set_view_mode(VIEW_ETF)
         )
+        self.settings_tab_label = tk.Label(
+            tabs,
+            text="⚙设置",
+            bg=self.APP_BG,
+            fg=self.TEXT_MUTED,
+            padx=8,
+            pady=4,
+            font=FONT_AUX_BOLD,
+            cursor="hand2",
+        )
+        self.settings_tab_label.pack(side=tk.LEFT, padx=(4, 0))
+        self.settings_tab_label.bind(
+            "<Button-1>", lambda _e: self.open_settings_dialog()
+        )
 
         self.kline_status_label = tk.Label(
             header,
@@ -2342,20 +2228,6 @@ class App:
         )
         self.breadth_label.pack(side=tk.LEFT, padx=(3, 0))
 
-        # 「精选」变化提示：常驻小标（有变化时才 pack 出来），位于页头与分隔线之间；点一下可清除
-        # 用一个 Frame 承载多个彩色 Label，实现「时间/加票/减票」三段分色
-        self.featured_alert_frame = tk.Frame(
-            self.root, bg=self.ALERT_BG, bd=1, relief=tk.SOLID,
-            highlightthickness=1, highlightbackground=self.ALERT_BORDER,
-        )
-        self._alert_parts = []  # 复用的分色 Label 池
-        self.featured_alert_label = None  # 兼容旧引用（对外仍视作已实现）
-
-        def _dismiss_alert(_event=None):
-            self.hide_featured_alert()
-
-        self.featured_alert_frame.bind("<Button-1>", _dismiss_alert)
-
         # 分隔线：原来是一条满宽的强调蓝，太重；改成几乎看不见的浅灰
         self.header_sep = tk.Frame(self.root, height=1, bg=self.HEADER_BORDER)
         self.header_sep.pack(fill=tk.X, padx=8, pady=(4, 6))
@@ -2363,86 +2235,49 @@ class App:
         sync_bar = tk.Frame(self.root, bg=self.APP_BG)
         sync_bar.pack(fill=tk.X, padx=8, pady=(0, 4))
         self.sync_bar = sync_bar
-        # 合并单页后按钮变多，分两行装（390px 默认窗宽单行会溢出）：
-        #   第一行：条件选股 / 加入L / + 加票   （选股类，用得最多）
-        #   第二行：同步 L / 写回排序 / 应用概念表（L 组维护类）
-        # 两个子帧都**常驻 pack**，refresh_action_bar 只改 state/text，不再 forget/pack
-        # （Windows 上反复 forget/pack 单按钮会偶发整栏空白）。
         self.action_buttons_frame = tk.Frame(sync_bar, bg=self.APP_BG)
-        # 用 TOP 而不是 LEFT：按钮组独占上半行，页头计数才能另起一行靠右排，
-        # 否则两者在同一个 pack 行里互相挤（窄窗下计数会被压成「5 · 板块18」）。
         self.action_buttons_frame.pack(side=tk.TOP, fill=tk.X, anchor="w")
         self.screen_actions_frame = tk.Frame(self.action_buttons_frame, bg=self.APP_BG)
         self.screen_actions_frame.pack(side=tk.TOP, anchor="w")
         self.s_actions_frame = tk.Frame(self.action_buttons_frame, bg=self.APP_BG)
         self.s_actions_frame.pack(side=tk.TOP, anchor="w", pady=(2, 0))
-        # 2026-11-25：ETF 页独立按钮栏 —— 只有「富途→软件」（只读拉牛牛），
-        # 不提供「软件→富途」/「清空」，避免只读页误改牛牛或本地名单。
         self.etf_actions_frame = tk.Frame(self.action_buttons_frame, bg=self.APP_BG)
         self.etf_actions_frame.pack(side=tk.TOP, anchor="w", pady=(2, 0))
 
-        # 按钮统一走 `_make_action_button`：扁平无边框 + 10x5 留白 + 悬停变色。
-        # 2026-11-17：L 组页两个方向明确的同步按钮（用户口径「两个一致」）：
-        #   「富途→软件」= 拉牛牛 L 组覆盖本地（只读牛牛）
-        #   「软件→富途」= 按本地 L 组全量覆盖牛牛（会移出牛牛多余的票，无确认单击即执行）
-        # `sync_button` 这个变量名保留给历史测试引用。
         self.sync_button = self._make_action_button(
             self.s_actions_frame, "富途→软件", self.sync_active_group, primary=True
         )
         self.push_futu_button = self._make_action_button(
             self.s_actions_frame, "软件→富途", self.push_local_to_futu
         )
-        # 2026-11-19：L 组页末列表头「清空」换成催化剂后，清空改放顶部按钮。
-        # 语义刻意与旧表头「清空」不同：**只清本地 L 名单，绝不碰富途牛牛** ——
-        # 牛牛里还留着的票，点「富途→软件」会原样拉回来。
         self.clear_local_button = self._make_action_button(
             self.s_actions_frame, "清空", self.clear_local_l_only,
             fg=self.SIGNAL_RED,
         )
-        # 2026-11-26：L 组「剔不达标」——名字格标红的票一键从牛牛 L 组移除。
-        # 不可逆（真删牛牛），点击有二次确认；只动牛牛 + 本地 L 名单，不碰选股池。
         self.lqual_button = self._make_action_button(
             self.s_actions_frame, "剔不达标", self.remove_unqualified_from_l,
             fg=self.SIGNAL_RED,
         )
-        # ETF 页：只拉牛牛镜像（后台只读），不写回、不清空。
         self.etf_sync_button = self._make_action_button(
             self.etf_actions_frame, "富途→软件", self.sync_etf_group, primary=True
         )
         self.screen_button = self._make_action_button(
             self.screen_actions_frame, "条件选股", self.run_stock_screen
         )
-        # 选股页批量加入：「加入L」= 把盘前换手率**绿档**（界面数字 ≥ 3）的票全部加入牛牛 L 组。
-        # 2026-10-21：原「加L / 加S」两个按钮 + 强弱于 QQQ 的分流已下线，只留「加入L」。
         self.add_l_button = self._make_action_button(
             self.screen_actions_frame, "加入L", self.add_green_turnover_to_l,
             fg=self.SIGNAL_GREEN,
         )
-        # 手动补票：选股器选不出想要的票时，自己输代码直接进 L 组（2026-11-03 合并单页时新增）。
         self.add_stock_button = self._make_action_button(
             self.screen_actions_frame, "+ 加票", self.prompt_add_stocks
         )
-        #
-        # 2026-11-17：按钮按页归位 —— 选股页只放选股类，L 组页只放名单/同步类。
-        # 2026-11-18：L 组页只留两个同步按钮（L入精选/写回排序/应用概念表 已删）。
-        # 整块 frame 由 `_switch_pool_action_frame()` 切换，这里只负责把按钮 pack 进
-        # 各自的 frame。
-        if self.lite_mode:
-            self.screen_button.pack(side=tk.LEFT)
-            self.add_l_button.pack(side=tk.LEFT, padx=(6, 0))
-            self.sync_button.pack(side=tk.LEFT)
-            self.push_futu_button.pack(side=tk.LEFT, padx=(6, 0))
-            self.clear_local_button.pack(side=tk.LEFT, padx=(6, 0))
-            self.lqual_button.pack(side=tk.LEFT, padx=(6, 0))
-        else:
-            self.screen_button.pack(side=tk.LEFT)
-            self.add_l_button.pack(side=tk.LEFT, padx=(6, 0))
-            if hasattr(self, "add_stock_button"):
-                self.add_stock_button.pack(side=tk.LEFT, padx=(6, 0))
-            self.sync_button.pack(side=tk.LEFT)
-            self.push_futu_button.pack(side=tk.LEFT, padx=(6, 0))
-            self.clear_local_button.pack(side=tk.LEFT, padx=(6, 0))
-            self.lqual_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.screen_button.pack(side=tk.LEFT)
+        self.add_l_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.add_stock_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.sync_button.pack(side=tk.LEFT)
+        self.push_futu_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.clear_local_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.lqual_button.pack(side=tk.LEFT, padx=(6, 0))
         self.etf_sync_button.pack(side=tk.LEFT)
         self._switch_pool_action_frame(getattr(self, "view_mode", VIEW_L))
         self._action_bar_mode = VIEW_L
@@ -2723,19 +2558,6 @@ class App:
     def red_hidden_count(self):
         return len(getattr(self, "_red_hidden", None) or ())
 
-    def prune_stock_groups(self):
-        """清理不在池子里的票的分类记录。
-
-        判定集合必须是**数据池 `pool_codes()`**（不是 `display_codes()`）：
-        显示层会临时滤掉红档票，拿它当判定集合会在每次隐藏时把票的概念记录
-        整条删掉（2026-11-03 候选票概念被清空就是这一类坑）。
-        """
-        stock_set = set(self.pool_codes())
-        stale = [code for code in self.stock_groups if code not in stock_set]
-        for code in stale:
-            self.stock_groups.pop(code, None)
-        if stale:
-            self.save_group_map()
 
     def in_group_pool(self, code):
         """是否在 L 组内（不含选股池候选）。"""
@@ -2759,560 +2581,30 @@ class App:
         """
         return code in self.screen_stocks or code in self.all_group_codes()
 
-    def persist_stock_groups(self):
-        self.prune_stock_groups()
-        self.save_group_map()
 
-    def group_title(self, group_id):
-        if group_id is None:
-            return UNCLASSIFIED_TITLE
-        return self.group_titles.get(group_id) or group_id
 
-    def section_header_title(self, group_id):
-        title = self.group_title(group_id)
-        if is_custom_group_id(group_id):
-            return f"★ {title}"
-        return title
 
-    def known_custom_theme_ids(self):
-        ids = {
-            group_id for group_id in self.group_titles
-            if is_custom_group_id(group_id)
-        }
-        ids.update(
-            group for group in self.stock_groups.values()
-            if is_custom_group_id(group)
-        )
-        return sorted(ids, key=lambda gid: (self.group_title(gid), gid))
 
-    def known_user_concept_ids(self):
-        """自定义概念栏（来自概念表），按显示名排序；可空栏保留。"""
-        ids = {
-            group_id for group_id in self.group_titles
-            if is_user_group_id(group_id)
-        }
-        ids.update(
-            group for group in self.stock_groups.values()
-            if is_user_group_id(group)
-        )
-        return sorted(ids, key=lambda gid: (self.group_title(gid), gid))
 
-    def remember_user_concept_title(self, group_id, title):
-        if not is_user_group_id(group_id):
-            return
-        cleaned = sanitize_group_title(title) or group_id
-        if self.group_titles.get(group_id) == cleaned:
-            return
-        self.group_titles[group_id] = cleaned
-        save_group_titles(GROUP_TITLES_FILE, self.group_titles)
 
-    def apply_stock_concepts_from_file(self, persist=True, quiet=False):
-        """概念表是分类的唯一规则。
-        - 命中 → 分配 / 更新到 USER.*
-        - 未命中 → 若当前不是 THEME.* 则移出（回到未分类）
-        - THEME.* 锁定不被覆盖
-        返回变更只数（含新增 / 改名 / 移出）。
-        """
-        if not getattr(self, "concepts_available", True):
-            # 概念表读不到时，内存里的表未必是空表；无论如何都不能拿它重排/落盘
-            if not quiet and hasattr(self, "set_sync_status"):
-                self.set_sync_status(
-                    "概念表不可用（读取失败），本次未改动任何分类", error=True
-                )
-            return 0
-        changed = 0
-        titles_changed = False
-        # 纠正历史大小写：USER.CRYPTO → USER.Crypto（与标题/概念表一致）
-        title_by_fold = {}
-        for group_id, title in self.group_titles.items():
-            if is_user_group_id(group_id) and title:
-                title_by_fold[title.casefold()] = group_id
-        for code, group_id in list(self.stock_groups.items()):
-            if not is_user_group_id(group_id):
-                continue
-            name = group_id.split(".", 1)[1]
-            canonical = title_by_fold.get(name.casefold())
-            if canonical and canonical != group_id:
-                self.stock_groups[code] = canonical
-                changed += 1
-        for code, title in self.stock_concepts.items():
-            if code not in self.display_codes():
-                continue
-            current = self.stock_groups.get(code)
-            if is_custom_group_id(current):
-                continue
-            group_id = user_group_id_from_title(title)
-            if group_id is None:
-                continue
-            if self.group_titles.get(group_id) != title:
-                self.group_titles[group_id] = title
-                titles_changed = True
-            if current != group_id:
-                self.stock_groups[code] = group_id
-                changed += 1
-        # 未在概念表里的票：移出（THEME.* 保留）
-        for code in list(self.stock_groups.keys()):
-            if code not in self.display_codes():
-                continue
-            if code in self.stock_concepts:
-                continue
-            current = self.stock_groups.get(code)
-            if current is None:
-                continue
-            if is_custom_group_id(current):
-                continue
-            self.stock_groups.pop(code, None)
-            changed += 1
-        # 清掉概念表里已不存在的旧 USER.* 标题（如遗留 USER.算力 / USER.CRYPTO）
-        active_user_ids = set()
-        for title in self.stock_concepts.values():
-            group_id = user_group_id_from_title(title)
-            if group_id:
-                active_user_ids.add(group_id)
-        for group_id in self.stock_groups.values():
-            if is_user_group_id(group_id):
-                active_user_ids.add(group_id)
-        for group_id in list(self.group_titles):
-            if is_user_group_id(group_id) and group_id not in active_user_ids:
-                self.group_titles.pop(group_id, None)
-                titles_changed = True
-        if titles_changed:
-            save_group_titles(GROUP_TITLES_FILE, self.group_titles)
-        if changed and persist:
-            self.persist_stock_groups()
-        if not quiet and hasattr(self, "set_sync_status"):
-            if changed:
-                self.set_sync_status(
-                    f"已按概念表重排 {changed} 只（自建主题锁定未动）"
-                )
-            else:
-                self.set_sync_status(
-                    f"概念表已加载 {len(self.stock_concepts)} 条，无需变更"
-                )
-        return changed
 
-    def reload_stock_concepts(self):
-        """「应用概念表」：按概念表重排**名单组**（L），再刷新当前页。"""
-        if self.closed or self.busy():
-            return
-        if not self.reload_concepts_from_file(quiet=False):
-            return  # 读失败：保留原分类，不重排（否则会把分类清空并落盘）
-        total = 0
-        for key in GROUP_KEYS:
-            total += self.apply_concepts_for_group(key)
-        self.render_rows()
-        self.refresh_action_bar()
-        self.set_sync_status(
-            f"已按概念表重排两组共 {total} 只（自建主题锁定未动）"
-        )
 
-    def assign_from_stock_concept(self, code, group_key=None):
-        """若概念表有该票，写入指定组的 USER 概念栏并返回 True（默认当前组）。"""
-        group_key = group_key or self.group_key
-        title = self.stock_concepts.get(code)
-        if not title:
-            return False
-        group_id = user_group_id_from_title(title)
-        if group_id is None:
-            return False
-        self.remember_user_concept_title(group_id, title)
-        self._groups[group_key]["groups"][code] = group_id
-        self.save_group_map(group_key)
-        return True
 
-    def s_section_members(self):
-        """各板块成员（自建主题 + 自定义概念），不含「精选」与「未分类」。
 
-        成员池 = **显示池**（L 组 ∪ 选股池）：候选票只要挂过概念，也会出现在对应分栏里。
-        这里返回的是「全部分栏成员」，消费方（`featured_auto_codes` / `sector_buckets`）
-        会各自再过一次 `candidate_codes()` —— 严格三层后 L 独有票不参与评选/下钻。
-        """
-        pool = self.display_codes()
-        sections = []
-        # 1. 自建主题 (仅取有票的主题)
-        for group_id in self.known_custom_theme_ids():
-            codes = [
-                code for code in pool
-                if self.stock_groups.get(code) == group_id
-            ]
-            if codes:
-                sections.append((group_id, self.section_header_title(group_id), codes, True))
-        # 2. 自定义概念 (仅取有票的概念)
-        for group_id in self.known_user_concept_ids():
-            codes = [
-                code for code in pool
-                if self.stock_groups.get(code) == group_id
-            ]
-            if codes:
-                sections.append((group_id, self.section_header_title(group_id), codes, False))
-        return sections
 
-    def unclassified_codes(self):
-        """表格「未分类」栏的成员 = 没挂任何主题/概念的票（QQQ 除外）。
 
-        单一来源：`iter_s_sections()` 的末栏与 `featured_auto_codes()` 的评选
-        都从这里取，避免两处判定口径分叉。
-        """
-        return [
-            code for code in self.display_codes()
-            if code not in self.stock_groups and code != BENCHMARK_CODE
-        ]
 
-    def sector_of(self, code):
-        """这只票所属板块的**显示名**（概念表里的名字）；未分类返回 None。
 
-        `stock_groups` 存的是 group_id（形如 `USER.AI芯片`），显示要转标题。
-        """
-        group_id = self.stock_groups.get(code)
-        if not group_id:
-            return None
-        return self.group_title(group_id)
 
-    def sector_counts(self, pool=None):
-        """**候选池**里每个板块的票数 → {板块名: 数量}（一次性算好，供角标用）。
 
-        扁平化后分栏没了，板块信息只剩这个小角标，所以数字要跟「能下钻看到的票」
-        一致：只数候选票，L 组强制带进来的非候选票不占板块名额。
 
-        `pool` 可选：本轮渲染已经取过候选池就传进来复用（性能）。
-        """
-        counts = {}
-        for code in (self.candidate_codes() if pool is None else pool):
-            title = self.sector_of(code)
-            if title:
-                counts[title] = counts.get(title, 0) + 1
-        return counts
 
-    def show_sector_hint(self, code):
-        """鼠标划过股票名 → 状态栏显示所属板块与该板块在池内的票数。"""
-        if getattr(self, "view_mode", VIEW_L) == VIEW_ETF:
-            label = self.etf_label_for(code)
-            detail = f" · {label}" if label else ""
-            self.set_sync_status(f"{short_code(code)}{detail} · ETF 组只读镜像")
-            return
-        title = self.sector_of(code)
-        if not title:
-            self.set_sync_status(f"{short_code(code)} · 未分类（右键可指定板块）")
-            return
-        # 复用上一次渲染算好的板块信息：鼠标扫过表格时每次都重算整条精选链
-        # 会让「划过一行」这种高频动作也带上一串排序/分桶（性能）。
-        # 渲染轮次会刷新这两份缓存；没渲染过时退回现算。
-        counts = getattr(self, "_render_sector_counts", None)
-        count = (
-            counts.get(title, 0) if counts is not None
-            else self.sector_counts().get(title, 0)
-        )
-        hint = f"{short_code(code)} · {title}（候选 {count} 只）"
-        leader_info = None
-        try:
-            leaders = getattr(self, "_render_leaders", None)
-            if leaders is None:
-                leaders = self.sector_leaders()
-            leader_info = leaders.get(code)
-        except Exception:
-            leader_info = None
-        if leader_info is not None:
-            hidden = len(leader_info[2])
-            expanded = self.is_sector_expanded(leader_info[0])
-            hint += f" · 单击名字{'收起' if expanded else f'展开这 {hidden} 只'}"
-        self.set_sync_status(hint)
 
-    def featured_pin_codes(self):
-        """手动加入「精选」的票（只保留当前仍在组内的），按相对强度降序（最强在前）。
 
-        无相对强度（快照未就绪）的排在有数据之后，不硬凑数值。
-        """
-        codes = [code for code in self.featured_pins if code in self.display_codes()]
 
-        def sort_key(code):
-            value = self.get_entry_relative_strength(code)
-            if value is None:
-                return (1, 0.0)
-            return (0, -value)
 
-        codes.sort(key=sort_key)
-        return codes
 
-    def featured_auto_codes(self):
-        """精选**自动票**：各板块涨幅最高的一只 + 强制名单（不含手动 pin / QQQ）。
 
-        入选口径：相对强度（涨幅 − QQQ 涨幅），门槛 ≥ +FEATURED_MIN_RS。
-
-        **两类来源**（2026-11-04 用户口径）：
-          1. 各板块最强一只 —— 含「未分类」这一栏（选股出来的票大多没挂概念，
-             旧写法整批排除，FISV（RS 11.84）那种强票永远进不了精选）；
-          2. `FORCE_FEATURED_CODES`（SPCX + 七姐妹）—— 不受「板块最强」限制，
-             自身 RS 达标就进；**不占板块名额**，所属板块仍照常选最强票。
-
-        **评选范围只认 `candidate_codes()`**（2026-11-04 晚「严格三层」口径）：
-        候选 = 条件选股结果 ∩ 显示池。L 组里不在选股结果里的票（AEHR/MRNA/TEM 之类）
-        由 `featured_codes()` 无条件叠加进精选，但**不许在这里抢板块最强名额**，
-        否则「精选 = 选股器结果的进一步筛选」就不成立了。
-
-        返回顺序按相对强度降序，供「精选」栏与「精选自动补进 L 组」共用 ——
-        别再各写一份评选逻辑。
-        """
-        candidate_set = set(self.candidate_codes())
-        # 🚨 **排除必须发生在「评选板块最强」之前**（2026-11-05 用户口径：
-        # 「删除应该只删除龙头股，该板块龙二应该是会替补上来」）。
-        # 旧写法是「先按 RS 选出最强的一只 → 再把被隐藏的剔掉」→ 隐藏龙头后
-        # 整个板块空掉，龙二根本没机会参选（实测：板块 RS9/RS5/RS2，隐藏 RS9
-        # → 精选里一只都不剩）。
-        # 正确做法：被隐藏的票**不参与竞选** → 次强票自然当选。
-        excluded = set(getattr(self, "featured_excluded", ()) or ())
-        excluded.update(getattr(self, "day_excluded", ()) or ())
-        picked = []
-        sections = self.s_section_members()
-        for section_index, (_group_id, _title, codes, _is_theme) in enumerate(sections):
-            best = None  # (value, index, code)
-            for index, code in enumerate(codes):
-                if code not in candidate_set:
-                    continue
-                if code in excluded:
-                    continue
-                value = self.get_entry_relative_strength(code)
-                # 缺数据不参与；不足门槛的票不进精选
-                if value is None:
-                    continue
-                # 只收涨幅够（相对强度 ≥ +门槛）的，取组内最强的一只
-                if value < FEATURED_MIN_RS:
-                    continue
-                if best is None or value > best[0]:
-                    best = (value, index, code)
-            if best is not None:
-                picked.append((best[0], section_index, best[2]))
-
-        # 「未分类」当作最后一个板块：同样只取最强一只，门槛不变
-        best = None
-        for index, code in enumerate(self.unclassified_codes()):
-            if code not in candidate_set:
-                continue
-            if code in excluded:
-                continue
-            value = self.get_entry_relative_strength(code)
-            if value is None or value < FEATURED_MIN_RS:
-                continue
-            if best is None or value > best[0]:
-                best = (value, index, code)
-        if best is not None:
-            picked.append((best[0], len(sections), best[2]))
-
-        # 强制名单：跳过板块规则，但**仍须符合选股器条件**（只是不必当板块最强）。
-        # 不在候选里、只靠 L 组带进来的七姐妹，由 featured_codes() 直接叠加，不走这里。
-        for code in FORCE_FEATURED_CODES:
-            if code not in candidate_set:
-                continue
-            if code in excluded:
-                continue
-            value = self.get_entry_relative_strength(code)
-            if value is None or value < FEATURED_MIN_RS:
-                continue
-            picked.append((value, len(sections) + 1, code))
-
-        picked.sort(key=lambda item: (-item[0], item[1]))
-        # 同一只票可能既是板块最强又在强制名单里 → 去重，保留 RS 最高的那次出现
-        chosen = list(dict.fromkeys(code for _, _, code in picked))
-        # 兜底再滤一次（评选时已跳过，这里防的是上面没覆盖到的路径）
-        if not excluded:
-            return chosen
-        return [code for code in chosen if code not in excluded]
-
-    def featured_codes(self):
-        """「精选」= 从选股器候选里筛出来的票 ∪ L 组全票 ∪ 手动 pin。
-
-        严格三层（2026-11-04 晚用户口径）：
-          · 候选层：`candidate_codes()` = 条件选股结果 ∩ 显示池；
-          · 精选层：`featured_auto_codes()` 只在这层里按板块最强 + RS ≥ +1% 筛；
-          · 强制层：牛牛 L 组**全票无条件**叠进来（不看 RS、不看是否过选股器），
-            这是「L 组可以强制加入精选」的唯一通道。
-
-        - 内容：自动票 + L 组全部成员 + 手动「加入精选」的票，去重后按当前排序键排序。
-        - 于是「精选」既是你的关注池汇总，也是「待补进 L 的新票」入口：
-          标准票在下一轮同步被 ADD 进 L 后不会消失（它同时是 L 成员）。
-        - 红档票不显示（`display_codes()` 已滤掉），也就不会进精选。
-        - QQQ 作为大盘基准，固定排在**本栏末尾**。
-        """
-        pool = list(self.display_codes())
-        pool_set = set(pool)
-        merged = []
-        # 1) 符合精选标准的票（各板块涨幅最强的那只）
-        merged.extend(self.featured_auto_codes())
-        # 2) L 组全部成员 —— 「我 L 组的票要显示在精选里」
-        merged.extend(
-            code for code in self.group_stocks(GROUP_L)
-            if code in pool_set and code != BENCHMARK_CODE
-        )
-        # 3) 手动「加入精选」的票（可能还没进 L 的候选）
-        merged.extend(self.featured_pin_codes())
-        # 最后一道闸门：按 Del 移到「其余」的票，不管靠哪条通道（自动票 / L 叠加 /
-        # 手动 pin）都不许回精选。放在合并**之后**才挡得住「L 组全票无条件叠加」。
-        excluded = set(getattr(self, "featured_excluded", ()) or ())
-        merged = [
-            code for code in dict.fromkeys(merged)
-            if code in pool_set and code != BENCHMARK_CODE and code not in excluded
-        ]
-        # 空组（本地名单为空）不产出「只有 QQQ」的幽灵精选栏：
-        # 旧写法无条件 + [QQQ]，导致空组同步/写回把 stocks 落盘成 [US.QQQ]。
-        if not merged and not pool_set:
-            return []
-        ordered = self.sort_codes(merged, self.sort_key, self.sort_desc)
-        # QQQ 只在**池子里本来就有它**时才拼到栏尾（避免经写回把基准票落进名单）
-        if BENCHMARK_CODE not in pool_set:
-            return ordered
-        return list(dict.fromkeys(ordered + [BENCHMARK_CODE]))
-
-    def visible_codes(self, featured=None):
-        """精选视图的主表成员（已按当前排序键排好）。
-
-        = L 组全部 + 各板块最强（RS ≥ 门槛）+ 强制名单 + 手动 pin（`featured_codes`）。
-        红档票在 `display_codes()` 那层就滤掉了，这里不会再出现。
-        「还没看到的票」不在这里 —— 它们靠展开龙头板块 / 表尾「其余 N 只」下钻。
-
-        `featured` 可选：调用方这一轮已经算过 `featured_codes()` 时传进来复用，
-        避免同一次渲染里重复算四遍精选（2026-11-04 性能）。
-        """
-        codes = list(self.featured_codes()) if featured is None else list(featured)
-        return self.sort_codes(codes, self.sort_key, self.sort_desc)
-
-    def sector_buckets(self):
-        """**候选池**按板块分桶 → [(group_id, 标题, [codes])]，未分类固定最后。
-
-        单一来源：展开下钻、表尾「其余 N 只」、`sector_leaders()` 都从这里取，
-        别再各写一份「怎么分板块」。
-
-        成员只取 `candidate_codes()`：L 组里不符合选股器条件的票不在任何桶里，
-        因此既当不了龙头、也不会被摊进「其余 N 只」（2026-11-04 严格三层口径）。
-        它们仍由 `featured_codes()` 单独叠进精选主表。
-        """
-        pool = list(self.candidate_codes())
-        if not pool:
-            return []
-        pool_set = set(pool)
-        buckets = []
-        for group_id, title, codes, _is_theme in self.s_section_members():
-            members = [code for code in codes if code in pool_set]
-            if members:
-                buckets.append((group_id, title, members))
-        # 兜底：没被上面收走的票（没挂概念 / 分组 ID 已失效）全进「未分类」。
-        # 用「已覆盖集合求差」而不是 `unclassified_codes()`，后者只认 stock_groups，
-        # 会漏掉「有分组 ID 但不在 known_*_ids 里」这种半残状态。
-        covered = {code for _gid, _title, codes in buckets for code in codes}
-        leftover = [code for code in pool if code not in covered]
-        if leftover:
-            buckets.append((UNCLASSIFIED_GROUP_ID, UNCLASSIFIED_TITLE, leftover))
-        return buckets
-
-    def sector_leaders(self, shown=None, buckets=None):
-        """可展开的龙头 → {龙头代码: (group_id, 标题, [同板块还没看到的候选票])}。
-
-        用户口径（2026-11-04 晚）：**点龙头名字 = 摊出这个板块里其他符合选股器
-        条件的个股**。所以这里只回答「点哪只能展开、展开后给什么」，不参与精选评选：
-        - 成员只认候选池（严格三层：L 独有票不进桶、不当龙头）；
-        - 展开内容 = 板块成员里**不在精选主表**的候选票 —— 已在主表的不再摊一遍
-          （一只票只出现一次，2026-11-04 硬约束）；
-        - 龙头优先取板块里 RS 最高的一只，**不设 `FEATURED_MIN_RS` 门槛** ——
-          那是「进精选」的门槛，不是「能不能下钻」的门槛。盘前全不达标时也要能点开，
-          否则整张表没有一只可点的龙头（2026-11-04 晚实测踩到）；
-          若它自己不在精选主表（点不到），就退到主表里该板块 RS 最高的成员。
-        - 板块里没有「还没看到」的票，或主表里根本没有该板块成员 → 不给龙头资格，
-          那些票由表尾「其余 N 只」兜住。
-
-        `shown` / `buckets` 可选：同一轮渲染里已算过就传进来复用（性能）。
-        """
-        shown = set(self.visible_codes()) if shown is None else set(shown)
-        buckets = self.sector_buckets() if buckets is None else buckets
-
-        def strength(code):
-            # 龙头是**准入判定**（谁配当这个板块的代表）→ 用实时价，
-            # 别用 5 分钟收盘价：盘中刚冲上来的票要立刻能当龙头，不能等 5 分钟。
-            value = self.get_entry_relative_strength(code)
-            return value if value is not None else float("-inf")
-
-        leaders = {}
-        excluded = set(getattr(self, "featured_excluded", ()) or ())
-        excluded.update(getattr(self, "day_excluded", ()) or ())
-        for group_id, title, codes in buckets:
-            if not codes:
-                continue
-            # 被隐藏 / 当日剔除的票不该出现在任何地方（一只票只出现一次），
-            # 也不该参与「板块最强」竞选 —— 否则隐藏龙头后，
-            # 该板块的次强票要等下一轮才顶上来（实测：板块 RS9/RS5，隐藏 RS9 → 板块空掉）。
-            alive = [code for code in codes if code not in excluded]
-            if not alive:
-                continue
-            # 展开内容 = 板块成员里**不在精选主表**的候选票 —— 已在主表的不再摊一遍
-            hidden = [code for code in alive if code not in shown]
-            if not hidden:
-                continue
-            best = max(alive, key=strength)
-            if best in shown:
-                leader = best
-            else:
-                in_table = [code for code in alive if code in shown]
-                if not in_table:
-                    continue
-                leader = max(in_table, key=strength)
-            leaders[leader] = (group_id, title, hidden)
-        return leaders
-
-    def hidden_codes(self, shown=None, leaders=None):
-        """**候选池**里既不在精选主表、也不能靠展开某个龙头看到的票。
-
-        这些票没有任何入口 → 兜到表尾「其余 N 只」那一段（默认收起）。
-        典型来源：整个板块在精选主表里没有代表（选不出可点的龙头），
-        或板块里只有孤零零一只候选票且没进精选。注意「RS 没到 +1%」**不再**
-        是没有龙头的原因 —— 下钻不设这个门槛（见 `sector_leaders`）。
-
-        只扫候选池：L 组强制带进来、但不符合选股器条件的票不属于「其余」，
-        它们要么已经在精选主表里，要么是被红档隐藏了（本来就不该冒出来）。
-
-        2026-11-05：**隐藏（Del）的票不在这里** —— 隐藏 = 彻底消失（不显示、
-        不占订阅额度），它已被 `display_codes()` 剔除，压根不在候选池里。
-        旧写法会把隐藏票并进「其余」段，与「彻底隐藏」口径矛盾，已删。
-
-        `shown` / `leaders` 可选：同一轮渲染里已算过就传进来复用（性能）。
-        """
-        shown = set(self.visible_codes()) if shown is None else set(shown)
-        reachable = set(shown)
-        if leaders is None:
-            leaders = self.sector_leaders(shown=shown)
-        for _gid, _title, hidden in leaders.values():
-            reachable.update(hidden)
-        return [
-            code for code in self.candidate_codes()
-            if code not in reachable
-        ]
-
-    def is_sector_expanded(self, group_id):
-        return group_id in getattr(self, "expanded_sectors", set())
-
-    def toggle_sector(self, group_id, _event=None):
-        """点龙头的板块角标 → 就地展开/收起该板块还没看到的票。"""
-        if not group_id:
-            return "break" if _event is not None else None
-        if self.is_sector_expanded(group_id):
-            self.expanded_sectors.discard(group_id)
-        else:
-            self.expanded_sectors.add(group_id)
-        self.render_rows()
-        return "break" if _event is not None else None
-
-    def toggle_rest(self, _event=None):
-        """点表尾「其余 N 只」标题条 → 展开/收起没人认领的票。"""
-        self.show_rest = not self.show_rest
-        self.render_rows()
-        return "break" if _event is not None else None
-
-    def iter_s_sections(self):
-        """表格分段（消费方：`render_rows` / `get_ordered` / 表头刷新）。
-
-        **始终一段**：精选扁平表。展开的板块子行与表尾「其余 N 只」都在
-        `render_rows()` 里按需插行，不在这里分段 —— 分段一变，`get_ordered()`
-        拼出来的写回顺序就会跟着视图状态变（2026-11-04 踩过）。
-        """
-        codes = self.visible_codes()
-        if codes:
-            yield FEATURED_GROUP_ID, FEATURED_TITLE, codes
 
     def clear_selection(self, _event=None):
         if not self.selected_codes:
@@ -3354,30 +2646,8 @@ class App:
         count = len(self.selected_codes)
         if count:
             self.set_sync_status(
-                f"已选 {count} 只 · 右键改主题/概念、移到{UNCLASSIFIED_TITLE}或加入精选"
+                f"已选 {count} 只 · 右键可移出/加入 L 组、当日剔除，或按 Del 今日隐藏"
             )
-
-    def on_leader_click(self, event, code, group_id):
-        """单击龙头名字 = **就地展开 / 收起它的板块**（2026-11-04 用户口径：只要单击）。
-
-        单击原本是「选中」（`on_code_click`），右键批量改概念 / 加精选都靠它 ——
-        所以这里不抢选中，只在选中之外附带一次展开。两个刻意的设计：
-        - **Ctrl 多选时不展开**：展开会重建整表，打断连续多选，也容易误触；
-        - **不再绑双击**：Tk 把双击的第二次按下派成 `<Double-Button-1>`，
-          名字格没有这个绑定 → 双击的净效果就等于一次单击，不会「展开又收起」。
-          但展开会重建整表，第二次按下其实落在**新控件**上，Tk 会重新判成普通
-          `<Button-1>` → 下面用 `LEADER_CLICK_GUARD_SECONDS` 吞掉这一下。
-        """
-        self.on_code_click(event, code)
-        if event.state & 0x0004:  # Ctrl = 多选，只选中、不动展开状态
-            return "break"
-        now = time.monotonic()
-        last_group, last_at = getattr(self, "_last_leader_click", (None, 0.0))
-        self._last_leader_click = (group_id, now)
-        if last_group == group_id and now - last_at < LEADER_CLICK_GUARD_SECONDS:
-            return "break"  # 同一次双击的第二下：只选中，别再翻一次展开状态
-        self.toggle_sector(group_id)
-        return "break"
 
     def on_code_right_click(self, event, code):
         if not self.is_pool_view() or code not in self.display_codes():
@@ -3392,61 +2662,7 @@ class App:
             return
         menu = tk.Menu(self.root, tearoff=0)
         selected = sorted(self.selected_codes)
-        themes = self.known_custom_theme_ids()
-        user_concepts = self.known_user_concept_ids()
 
-        # 龙头：右键也该能展开/收起它的板块（角标只有十来像素，不好点）
-        if len(selected) == 1:
-            try:
-                leader_info = self.sector_leaders().get(selected[0])
-            except Exception:
-                leader_info = None
-            if leader_info is not None:
-                group_id, sector_title, hidden = leader_info
-                expanded = self.is_sector_expanded(group_id)
-                menu.add_command(
-                    label=f"{'收起' if expanded else '展开'}「{sector_title}」另 {len(hidden)} 只",
-                    command=lambda gid=group_id: self.toggle_sector(gid),
-                )
-                menu.add_separator()
-
-        menu.add_command(
-            label=f"设置/新建概念并归类（{len(selected)}）…",
-            command=self.create_or_set_concept_and_assign,
-        )
-        menu.add_separator()
-
-        if user_concepts:
-            for group in user_concepts:
-                title = self.group_title(group)
-                menu.add_command(
-                    label=f"移到概念「{title}」（{len(selected)}）",
-                    command=lambda value=group: self.assign_selected_to_group(value),
-                )
-            menu.add_separator()
-        if themes:
-            for group in themes:
-                title = self.group_title(group)
-                menu.add_command(
-                    label=f"移到主题「{title}」·锁定（{len(selected)}）",
-                    command=lambda value=group: self.assign_selected_to_group(value),
-                )
-            menu.add_separator()
-
-        can_create = len(themes) < MAX_CUSTOM_THEMES
-        menu.add_command(
-            label=f"新建主题并移入（{len(selected)}）…",
-            command=self.create_custom_theme_and_assign,
-            state=tk.NORMAL if can_create else tk.DISABLED,
-        )
-        menu.add_command(
-            label=f"移到{UNCLASSIFIED_TITLE}",
-            command=lambda: self.assign_selected_to_group(None),
-        )
-        menu.add_separator()
-
-        # 2026-11-19：L 组页末列由「清空 / 删 / L」换成催化剂后，行内「删 / L」
-        # 按钮取消 —— 个股进出 L 组的能力改走右键，不能丢（Ctrl 多选可批量）。
         l_set = set(self.group_stocks(GROUP_L))
         l_in = [code for code in selected if code in l_set]
         l_out = [code for code in selected if code not in l_set]
@@ -3463,22 +2679,16 @@ class App:
         if l_in or l_out:
             menu.add_separator()
 
-        pinned = [code for code in selected if code in self.visible_codes()]
-        if pinned and len(pinned) == len(selected):
-            menu.add_command(
-                label=f"隐藏（{len(selected)}）· Del",
-                command=self.remove_selected_from_featured,
-            )
-        else:
-            menu.add_command(
-                label=f"加入精选（{len(selected)}）",
-                command=self.add_selected_to_featured,
-            )
-        menu.add_separator()
+        menu.add_command(
+            label=f"今日隐藏（{len(selected)}）· Del",
+            command=self.remove_selected_from_featured,
+        )
         menu.add_command(
             label=f"当日剔除（{len(selected)}）· 今天不再显示",
             command=self.exclude_selected_today,
         )
+        if getattr(self, "day_excluded", None) or getattr(self, "featured_excluded", None):
+            menu.add_separator()
         if getattr(self, "day_excluded", None):
             menu.add_command(
                 label=f"恢复今日剔除（{len(self.day_excluded)}）",
@@ -3489,96 +2699,12 @@ class App:
                 label=f"恢复今日隐藏（{len(self.featured_excluded)}）",
                 command=self.restore_hidden_today,
             )
+        menu.add_separator()
         menu.add_command(label="清除选中", command=self.clear_selection)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
-
-    def create_or_set_concept_and_assign(self):
-        if not self.is_pool_view() or not self.selected_codes:
-            return
-        targets = [code for code in self.selected_codes if code in self.display_codes()]
-        if not targets:
-            self.set_sync_status("没有可设置概念的选中标的")
-            return
-        try:
-            self.root.attributes("-topmost", False)
-        except tk.TclError:
-            pass
-        initial = ""
-        if len(targets) == 1:
-            current_grp = self.stock_groups.get(targets[0])
-            if current_grp and is_user_group_id(current_grp):
-                initial = self.group_title(current_grp)
-            elif targets[0] in self.stock_concepts:
-                initial = self.stock_concepts.get(targets[0], "")
-        try:
-            result = simpledialog.askstring(
-                "设置个股概念",
-                f"为选中的 {len(targets)} 只股票设置概念名称：\n（将自动保存到 s_rank_stock_concepts.txt）",
-                initialvalue=initial,
-                parent=self.root,
-            )
-        finally:
-            if not self.closed:
-                try:
-                    self.root.attributes("-topmost", True)
-                except tk.TclError:
-                    pass
-        if result is None:
-            return
-        title = sanitize_group_title(result)
-        if not title:
-            self.set_sync_status("概念名不能为空", error=True)
-            return
-        group_id = user_group_id_from_title(title)
-        if group_id is None:
-            self.set_sync_status("无效的概念名", error=True)
-            return
-        self.remember_user_concept_title(group_id, title)
-        self.assign_selected_to_group(group_id)
-
-    def assign_selected_to_group(self, group):
-        if not self.is_pool_view():
-            return
-        targets = [code for code in self.selected_codes if code in self.display_codes()]
-        if not targets:
-            self.set_sync_status("没有可分组的选中标的")
-            return
-        if group is None:
-            for code in targets:
-                self.stock_groups.pop(code, None)
-                self.stock_concepts.pop(code, None)
-            update_stock_concepts_in_file(
-                STOCK_CONCEPTS_FILE, {code: None for code in targets}
-            )
-            detail = f"已把 {len(targets)} 只移到{UNCLASSIFIED_TITLE}（已从概念表同步移除）"
-        else:
-            if not is_group_id(group):
-                self.set_sync_status("无效分组", error=True)
-                return
-            title = self.group_title(group)
-            for code in targets:
-                self.stock_groups[code] = group
-            if is_user_group_id(group):
-                for code in targets:
-                    self.stock_concepts[code] = title
-                update_stock_concepts_in_file(
-                    STOCK_CONCEPTS_FILE, {code: title for code in targets}
-                )
-                detail = f"已把 {len(targets)} 只归入概念「{title}」（已同步写入概念表）"
-            elif is_custom_group_id(group):
-                detail = f"已把 {len(targets)} 只锁定到主题「{title}」"
-            else:
-                detail = f"已把 {len(targets)} 只分组到「{title}」"
-        self.persist_stock_groups()
-        self.selected_codes.clear()
-        self.render_rows()
-        self.refresh_action_bar()
-        self.set_sync_status(detail)
-
-    # ---------- 精选 ⇄ 其余：按钮 / Del 人工分拣（2026-11-05） ----------
 
     def _featured_excluded_set(self):
         """取「隐藏」名单；用 App.__new__ 手工造的测试实例也能安全写。"""
@@ -3589,34 +2715,11 @@ class App:
         return value
 
     def move_selected_to_rest(self, _event=None):
-        """Del：**彻底隐藏**选中的精选票（今天不再盯它）。
-
-        用户口径（2026-11-05）：「直接隐藏就好了，隐藏只要保持一天」。
-        彻底 = 四件事一起做：
-          ① 不再显示（从显示池剔除 → 主表/精选/龙头/其余/计数全都没有它）；
-          ② 不再拉行情、**不再占富途正股订阅额度**（那只有 100 个名额，白占会挤掉别的票）；
-          ③ 不写回牛牛（它仍在牛牛 L 组里，只是不参与名次重排）；
-          ④ **当天有效** —— 换日（美东 04:00）名单自动作废，恢复显示。
-
-        精选每轮由「板块最强 + L 组全票 + 手动 pin」重算，光从主表挪走下一轮
-        就会被自动拉回 —— 所以必须写进 `featured_excluded`（四层统一闸门）。
-        """
+        """Del：今日隐藏选中票（选股页不再显示、不占订阅额度、不碰牛牛，美东 04:00 自动恢复）。"""
         if not self.is_pool_view():
             return "break" if _event is not None else None
-        # 🚨 2026-11-05 用户口径「展开后的票也可以 del 隐藏」：
-        # 旧写法用 `visible_codes()`（= **只有主表**）过滤 → 子行（龙头下钻里
-        # 摊出来的票）按 Del 没反应，提示「先单击选中要隐藏的票」但怎么点都不行。
-        # 正确范围 = **当前表格里看得见的任何一行**：
-        #   · 主表（精选扁平）
-        #   · 展开的龙头子行（`└ ` 开头那些）
-        #   · 表尾「其余 N 只」段里的票
-        # `self.rows` 装的正是所有已渲染的行 → 直接用它当"可见集合"。
-        # 用 getattr 兜底：手工造的测试夹具（App.__new__）没有 rows。
         rows = getattr(self, "rows", None)
-        shown = set(rows.keys()) if rows else set()
-        # 兜底：万一 rows 还没建好（极早期），退回主表
-        if not shown:
-            shown = set(self.visible_codes())
+        shown = set(rows.keys()) if rows else set(self.display_codes())
         targets = [
             code for code in self.selected_codes
             if code in shown and code != BENCHMARK_CODE
@@ -3626,19 +2729,13 @@ class App:
             return "break" if _event is not None else None
         excluded = self._featured_excluded_set()
         excluded.update(targets)
-        # 手动 pin 也清掉，避免「加入精选」的旧记录把票拉回来
-        pins = [code for code in self.featured_pins if code not in excluded]
-        if pins != self.featured_pins:
-            self.featured_pins = pins
-            self.persist_featured_pins()
         self.persist_featured_excluded()
         self.selected_codes.clear()
         self.render_rows()
         self.refresh_action_bar()
         self.set_sync_status(
             f"已隐藏 {len(targets)} 只：{format_code_list(targets)}"
-            " · 今天不再显示、不再占订阅额度、不写回牛牛"
-            " · 明天自动恢复（美东 04:00）· 恢复：右键「加入精选」或点「L 入精选」"
+            " · 今天不再显示、不写回牛牛 · 明天美东 04:00 自动恢复（右键可立即恢复）"
         )
         return "break" if _event is not None else None
 
@@ -3662,103 +2759,11 @@ class App:
             return None
         return self.move_selected_to_rest(event)
 
-    def add_l_to_featured(self):
-        """按钮「L 入精选」：撤销 L 组成员的「隐藏」记录，把它们拉回精选。
-
-        以**本地 L 名单**为准，不连牛牛、不写牛牛；要拿牛牛最新名单先点「同步 L」。
-        L 票本来就无条件进精选，所以这个按钮的实质是「把被 Del 隐藏的 L 票要回来」，
-        并补一条手动 pin 作为「我确认它进精选」的显式记录。
-
-        🚨 用**数据层** `pool_codes()` 过滤（不是 `display_codes()`）：隐藏的票
-        已从显示池剔除，用显示池就永远恢复不了 —— 这个按钮正是唯一的恢复入口。
-        """
-        if not self.is_pool_view():
-            return
-        pool_set = set(self.pool_codes())
-        targets = [
-            code for code in self.group_stocks(GROUP_L)
-            if code in pool_set and code != BENCHMARK_CODE
-        ]
-        excluded = self._featured_excluded_set()
-        recovered = [code for code in targets if code in excluded]
-        for code in recovered:
-            excluded.discard(code)
-        pins = list(self.featured_pins)
-        added = [code for code in targets if code not in pins]
-        pins.extend(added)
-        if pins != self.featured_pins:
-            self.featured_pins = pins
-            self.persist_featured_pins()
-        if recovered:
-            self.persist_featured_excluded()
-        if not recovered and not added:
-            self.set_sync_status(
-                f"L 组 {len(targets)} 只已在精选，无需变更 · 未改动牛牛 L 组"
-            )
-            return
-        self.selected_codes.clear()
-        self.render_rows()
-        self.refresh_action_bar()
-        self.set_sync_status(
-            f"已把 L 组 {len(targets)} 只加入精选"
-            f"（恢复隐藏 {len(recovered)} 只）· 未改动牛牛 L 组"
-        )
 
     # ---------- 「精选」栏手动加入（右键菜单入口） ----------
 
-    def persist_featured_pins(self):
-        self.save_group_pins()
 
-    def prune_featured_pins(self):
-        """把手动加入精选的名单收敛到当前组内（票被删后不留残留）。"""
-        kept = [code for code in self.featured_pins if code in self.display_codes()]
-        if kept == self.featured_pins:
-            return False
-        self.featured_pins = kept
-        self.persist_featured_pins()
-        return True
 
-    def add_selected_to_featured(self):
-        """把选中的票加入「精选」栏（排在自动票之后、QQQ 之前）。"""
-        if not self.is_pool_view():
-            return
-        # 隐藏的票已从 `display_codes()` 剔除（彻底隐藏）→ 恢复时必须用**数据层**
-        # `pool_codes()` 过滤，否则被隐藏的票根本不在候选里、永远恢复不了。
-        pool_set = set(self.pool_codes())
-        targets = [
-            code for code in self.selected_codes
-            if code in pool_set and code != BENCHMARK_CODE
-        ]
-        if not targets:
-            self.set_sync_status("没有可加入精选的选中标的")
-            return
-        # 被隐藏的票要能回来：光加 pin 不够，必须同时撤掉「隐藏」记录，
-        # 否则 featured_codes() 最后一道闸门仍然会把它挡在精选外面。
-        excluded = self._featured_excluded_set()
-        recovered = [code for code in targets if code in excluded]
-        added = [code for code in targets if code not in self.featured_pins]
-        if not added and not recovered:
-            self.set_sync_status("选中标的已在精选栏")
-            return
-        if recovered:
-            for code in recovered:
-                excluded.discard(code)
-            self.persist_featured_excluded()
-        if added:
-            self.featured_pins.extend(added)
-            self.persist_featured_pins()
-        self.render_rows()
-        self.refresh_action_bar()
-        self.schedule_push_sort()
-        if recovered:
-            moved = list(dict.fromkeys(recovered + added))
-            self.set_sync_status(
-                f"已从「其余」移回精选 {len(moved)} 只：{format_code_list(moved)}"
-            )
-        else:
-            self.set_sync_status(
-                f"已加入精选 {len(added)} 只：{format_code_list(added)}（精选栏内、QQQ 之前）"
-            )
 
     def remove_selected_from_featured(self):
         """右键「隐藏」= 与 Del 完全同一个动作（彻底隐藏，当天有效）。
@@ -3769,138 +2774,9 @@ class App:
         """
         return self.move_selected_to_rest()
 
-    def create_custom_theme_and_assign(self):
-        if not self.is_pool_view() or not self.selected_codes:
-            return
-        if len(self.known_custom_theme_ids()) >= MAX_CUSTOM_THEMES:
-            self.set_sync_status(f"自建主题最多 {MAX_CUSTOM_THEMES} 个", error=True)
-            return
-        try:
-            self.root.attributes("-topmost", False)
-        except tk.TclError:
-            pass
-        try:
-            result = simpledialog.askstring(
-                "新建主题",
-                "主题名（进栏即锁定，自动分类不再覆盖）",
-                parent=self.root,
-            )
-        finally:
-            if not self.closed:
-                try:
-                    self.root.attributes("-topmost", True)
-                except tk.TclError:
-                    pass
-        if result is None:
-            return
-        title = sanitize_group_title(result)
-        if not title:
-            self.set_sync_status("主题名不能为空", error=True)
-            return
-        existing = set(self.known_custom_theme_ids()) | {
-            gid for gid in self.group_titles if is_custom_group_id(gid)
-        }
-        group_id = allocate_custom_theme_id(existing)
-        if group_id is None:
-            self.set_sync_status("无法分配主题 ID", error=True)
-            return
-        self.group_titles[group_id] = title
-        save_group_titles(GROUP_TITLES_FILE, self.group_titles)
-        self.assign_selected_to_group(group_id)
 
-    def show_group_title_menu(self, event, group_id):
-        if not is_group_id(group_id):
-            return
-        menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(
-            label="改显示名",
-            command=lambda: self.rename_group(group_id),
-        )
-        if is_custom_group_id(group_id):
-            menu.add_command(
-                label=f"删除主题（票回{UNCLASSIFIED_TITLE}）",
-                command=lambda: self.delete_custom_theme(group_id),
-            )
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
 
-    def delete_custom_theme(self, group_id):
-        if self.closed or not is_custom_group_id(group_id):
-            return
-        title = self.group_title(group_id)
-        moved = 0
-        for code, group in list(self.stock_groups.items()):
-            if group == group_id:
-                self.stock_groups.pop(code, None)
-                moved += 1
-        self.group_titles.pop(group_id, None)
-        save_group_titles(GROUP_TITLES_FILE, self.group_titles)
-        self.persist_stock_groups()
-        self.render_rows()
-        self.refresh_action_bar()
-        self.set_sync_status(
-            f"已删除主题「{title}」" + (f"，{moved} 只回到{UNCLASSIFIED_TITLE}" if moved else "")
-        )
 
-    def rename_group(self, group_id, reset=False):
-        if self.closed or not is_group_id(group_id):
-            return
-        try:
-            self.root.attributes("-topmost", False)
-        except tk.TclError:
-            pass
-        prompt = (
-            "输入主题名（锁定栏）"
-            if is_custom_group_id(group_id)
-            else "输入概念名称（将同步更新概念表）"
-        )
-        dialog_title = "主题名" if is_custom_group_id(group_id) else "概念名称"
-        try:
-            result = simpledialog.askstring(
-                dialog_title,
-                prompt,
-                initialvalue=self.group_title(group_id),
-                parent=self.root,
-            )
-        finally:
-            if not self.closed:
-                try:
-                    self.root.attributes("-topmost", True)
-                except tk.TclError:
-                    pass
-        if result is None:
-            return
-        title = sanitize_group_title(result)
-        if not title:
-            # 空名/纯符号：拒绝。旧写法回退成 group_id（如 "USER.算力"），
-            # 再经 user_group_id_from_title 生成 "USER.USER.算力" 叠帽名，
-            # 概念表里也会多出一行同名错名（2026-10-25 审查 中危④）。
-            self.set_sync_status("名称不能为空，已保持原样")
-            return
-        if title == self.group_title(group_id):
-            return
-        if is_user_group_id(group_id):
-            new_group_id = user_group_id_from_title(title)
-            if new_group_id and new_group_id != group_id:
-                affected = [code for code, gid in self.stock_groups.items() if gid == group_id]
-                for code in affected:
-                    self.stock_groups[code] = new_group_id
-                    self.stock_concepts[code] = title
-                update_stock_concepts_in_file(STOCK_CONCEPTS_FILE, {code: title for code in affected})
-                self.group_titles.pop(group_id, None)
-                self.group_titles[new_group_id] = title
-                self.persist_stock_groups()
-            else:
-                self.group_titles[group_id] = title
-        else:
-            self.group_titles[group_id] = title
-        save_group_titles(GROUP_TITLES_FILE, self.group_titles)
-        self.render_rows()
-        self.refresh_action_bar()
-        kind = "主题" if is_custom_group_id(group_id) else "概念栏"
-        self.set_sync_status(f"{kind}已改名为「{title}」（已同步概念表）")
 
     def refresh_action_bar(self):
         """按 busy 状态刷新按钮的文案与可用性。
@@ -4065,173 +2941,15 @@ class App:
         self.set_sync_status(f"{context}：{text}", error=True)
 
     # ---------- 「精选」栏变化提示（页头常驻小标，点一下清除） ----------
-    def show_featured_alert(self, added, removed, leader_parts=None):
-        """页头显示精选栏变化：进/出票，或仅顺序调整。
 
-        `leader_parts`（可选）：**新龙头**提示片段，放在最前面（更重要）。
-        两个提示共用同一条提示条 → 必须合并渲染，否则后写的会盖掉先写的。
-        """
-        if self.closed or not hasattr(self, "featured_alert_frame"):
-            return
-        # 时间统一用美东时间（ET），带秒更精确
-        et = eastern_now().strftime("%H:%M:%S")
-        parts = []
-        # 🔔 新龙头优先（用户最想知道的）
-        if leader_parts:
-            parts.extend(leader_parts)
-        if added or removed:
-            parts.append((f"精选变化 {et}", self.ALERT_TIME_FG))
-            if added:
-                text = "+" + " +".join(short_code(code) for code in added[:4])
-                if len(added) > 4:
-                    text += f" 等{len(added)}只"
-                parts.append((text, self.ALERT_ADD_FG))
-            if removed:
-                text = "−" + " −".join(short_code(code) for code in removed[:4])
-                if len(removed) > 4:
-                    text += f" 等{len(removed)}只"
-                parts.append((text, self.ALERT_DEL_FG))
-        elif not parts:
-            # 仅顺序调整
-            parts.append((f"精选变化 {et}", self.ALERT_TIME_FG))
-            parts.append(("顺序调整", self.ALERT_NEUTRAL_FG))
-        try:
-            self._render_alert_parts(parts)
-            self.featured_alert_frame.pack(
-                fill=tk.X, padx=8, pady=(0, 2), before=self.header_sep
-            )
-        except tk.TclError:
-            pass
 
-    def _render_alert_parts(self, parts):
-        """在提示条 Frame 内渲染分段彩色文字（按需建 Label，多余的就地隐藏）。"""
-        while len(self._alert_parts) < len(parts):
-            lbl = tk.Label(
-                self.featured_alert_frame,
-                text="",
-                bg=self.ALERT_BG,
-                font=FONT_AUX_BOLD,
-                cursor="hand2",
-            )
-            lbl.pack(side=tk.LEFT, padx=(0, 8))
-            lbl.bind("<Button-1>", lambda _e: self.hide_featured_alert())
-            self._alert_parts.append(lbl)
-        for i, lbl in enumerate(self._alert_parts):
-            if i < len(parts):
-                text, color = parts[i]
-                lbl.config(text=text, fg=color)
-                if not lbl.winfo_ismapped():
-                    lbl.pack(side=tk.LEFT, padx=(0, 8))
-            else:
-                lbl.pack_forget()
 
-    def hide_featured_alert(self):
-        if self.closed or not hasattr(self, "featured_alert_frame"):
-            return
-        try:
-            self.featured_alert_frame.pack_forget()
-        except tk.TclError:
-            pass
 
-    def check_featured_change(self, leader_parts=None):
-        """行情驱动重排前调用：精选栏有变化则页头提示（仅名单页）。
-
-        `leader_parts`（可选）：新龙头提示片段，与精选变化**合并**到同一条提示条。
-        """
-        if self.closed or not self.is_pool_view():
-            return
-        try:
-            current = tuple(self.featured_codes())
-        except Exception:
-            return
-        previous = self._featured_snapshot
-        # 首次 / 尚无有效数据（只有基准）→ 只记录基线，不提示（避免开盘把整栏当"新变化"）
-        if previous is None or all(code == BENCHMARK_CODE for code in previous):
-            self._featured_snapshot = current
-            if leader_parts:
-                self.show_featured_alert([], [], leader_parts)
-            return
-        if current == previous:
-            if leader_parts:
-                self.show_featured_alert([], [], leader_parts)
-            return
-        added = [code for code in current if code not in previous]
-        removed = [code for code in previous if code not in current]
-        self._featured_snapshot = current
-        if not added and not removed and not leader_parts:
-            # 只是栏内顺序变了（默认按换手率排序后这很常见）：不算「精选变化」，不打扰
-            return
-        self.show_featured_alert(added, removed, leader_parts)
-
-    def check_leader_change(self, leaders=None):
-        """🔔 **新龙头进场提示**（2026-11-05 用户口径「有新的龙头进来了会有提示吗」）。
-
-        精选每轮重算：某只票盘中冲过 RS +1% 门槛 → 变成它板块的最强票 →
-        就成了**新龙头**（能点开、能看到该板块其他候选股）。这个变化此前
-        **没有任何提示**，用户只能自己扫表发现。
-
-        这里对比上一轮的龙头集合，**只在集合真的变大时报**（有票新当上龙头），
-        并且只说具体代码 + 板块名 —— 避免每 30 秒刷屏。
-
-        返回提示片段（交给 `check_featured_change` 合并渲染），
-        `leaders` 可选：同一轮渲染已经算过就传进来复用（性能）。
-        """
-        if self.closed or not self.is_pool_view():
-            return None
-        try:
-            if leaders is None:
-                leaders = self.sector_leaders()
-            current = {
-                code: (info[0], info[1]) for code, info in leaders.items()
-            }
-        except Exception:
-            return None
-        previous = getattr(self, "_leader_snapshot", None)
-        self._leader_snapshot = current
-        if previous is None:
-            # 首次：只记基线，不提示（否则开程序就报一串）
-            return None
-        # 只报「新当上龙头」的（集合变大）；轮换（旧的掉了、新的顶上）也算变化
-        new_leaders = [code for code in current if code not in previous]
-        if not new_leaders:
-            return None
-
-        # 按 RS 从强到弱排，强的先报
-        def strength_of(code):
-            try:
-                value = self.get_entry_relative_strength(code)
-            except Exception:
-                value = None
-            return value if value is not None else float("-inf")
-
-        new_leaders.sort(key=strength_of, reverse=True)
-        details = []
-        for code in new_leaders[:4]:
-            _gid, title = current[code]
-            details.append(f"{short_code(code)}（{title}）")
-        text = " + ".join(details)
-        if len(new_leaders) > 4:
-            text += f" 等{len(new_leaders)}只"
-        et = eastern_now().strftime("%H:%M:%S")
-        return [
-            (f"新龙头 {et}", self.ALERT_TIME_FG),
-            (text, self.ALERT_ADD_FG),
-        ]
 
 
 
     def refresh_count(self, shown_count=None, rest_count=None, pool=None, candidate=None):
-        """页头计数（扁平化后：先报**当前视图实际行数**，再报池子总数）。
-
-        旧写法第一个数字是池子总量（如 63），但精选视图只画 24 行 —— 用户数行数
-        对不上会以为丢票。现在写成「精选24/63」：前半是正在看的，后半是池子总量。
-
-        严格三层后额外报「候选N」：分母 63 是软件跟踪的全部票（含 L 组强制带进来的
-        非候选票），候选 60 才是真正符合选股器条件的票。三个数字各司其职，别合并。
-
-        `shown_count` / `rest_count` / `pool` / `candidate` 可选：渲染轮次里已算过就复用，
-        否则各自再算一遍精选/龙头/其余（性能）。
-        """
+        """页头计数：报当前页实际行数及过滤提示。"""
         if self.closed or not hasattr(self, "count_label"):
             return
         try:
@@ -4239,47 +2957,24 @@ class App:
             candidate = (
                 list(self.candidate_codes()) if candidate is None else list(candidate)
             )
-            candidate_set = set(candidate)
             total = len(pool)
-            # 页头计数必须跟当前页的数据源一致（2026-11-25 修）：
-            # 定时刷新的 `refresh_count()` 不带 shown_count，旧写法一律用
-            # visible_codes()（含红档/隐藏过滤）→ L/ETF 页「一比一显示」的
-            # 数字会被过滤后的票数顶掉（ETF1/2）。L/ETF 走各自零过滤名单。
-            mode_now = getattr(self, "view_mode", VIEW_L)
+            mode = getattr(self, "view_mode", VIEW_L)
             if shown_count is not None:
                 shown = shown_count
-            elif mode_now == VIEW_ETF:
+            elif mode == VIEW_ETF:
                 shown = len(self.etf_group_display_codes())
-            elif mode_now == VIEW_L:
+            elif mode == VIEW_L:
                 shown = len(self.l_group_display_codes())
             else:
-                shown = len(self.visible_codes())
+                shown = len(candidate)
             l_set = set(self.group_stocks(GROUP_L))
             in_l = sum(1 for code in pool if code in l_set)
-            # 板块数 = 候选池内实际用到的分类数（L 独有票不占板块名额）
-            sectors = len({
-                gid for code, gid in self.stock_groups.items()
-                if code in candidate_set and is_user_group_id(gid)
-            })
-            # QQQ 归「精选」不属未分类，统计时排除，保持与表格显示一致
-            ungrouped = sum(
-                1 for code in candidate
-                if code not in self.stock_groups and code != BENCHMARK_CODE
-            )
-            mode = getattr(self, "view_mode", VIEW_L)
-            l_group_view = mode == VIEW_L
             if mode == VIEW_ETF:
-                # 2026-11-25：ETF 页只读镜像，页头只报 ETF 行数（不混候选/L 概念）
                 parts = [f"ETF{shown}/{len(self.group_stocks(GROUP_ETF))}"]
-            elif l_group_view:
-                # 2026-11-18：L 组页 = 纯牛牛 L 组名单扁平表，不再有「精选/候选/
-                # 板块」概念，页头只报 L 组行数（shown=表格可见，total=L 组名单总数）
-                parts = [f"L组{shown}/{total}"]
+            elif mode == VIEW_L:
+                parts = [f"L组{shown}/{len(self.group_stocks(GROUP_L))}"]
             else:
-                parts = [f"选股{shown}/{total}", f"候选{len(candidate)}", f"L{in_l}"]
-            # 2026-11-19：L 组页一比一显示牛牛名单、零过滤 → 这些「隐藏 N」提示
-            # 只在选股页有意义（L / ETF 页票都在表里，报隐藏只会误导）。
-            if mode == VIEW_SCREEN:
+                parts = [f"选股{shown}/{total}", f"L{in_l}"]
                 hidden = self.red_hidden_count()
                 if hidden:
                     parts.append(f"红档隐藏{hidden}")
@@ -4289,17 +2984,6 @@ class App:
                 hidden_count = len(getattr(self, "featured_excluded", ()) or ())
                 if hidden_count:
                     parts.append(f"隐藏{hidden_count}（右键恢复）")
-                if sectors:
-                    parts.append(f"板块{sectors}")
-                if ungrouped:
-                    parts.append(f"无板块{ungrouped}")
-                # 「其余 N」= 表尾可展开兜底段（L 组页已无此段）
-                try:
-                    rest = len(self.hidden_codes()) if rest_count is None else rest_count
-                except Exception:
-                    rest = 0
-                if rest:
-                    parts.append(f"其余{rest}")
             self.count_label.config(text=" · ".join(parts))
         except tk.TclError:
             pass
@@ -4788,63 +3472,6 @@ class App:
         label._scroll_canvas = self.canvas
         return label
 
-    def attach_sector_badge(self, cell, count, bg=None, expandable=False,
-                            expanded=False, on_click=None):
-        """把「该板块在池内的票数」贴到名字格**右上角**（2026-11-04 用户要求）。
-
-        做法：角标是名字格的子 Label，用 place(anchor="ne") 钉在右上角。
-        - place 不参与几何协商 → 不会撑宽名字列，也不随代码长短跑位；
-        - 挂在父格上 → 父格 destroy 时一起消失，行重建不用额外回收；
-        - 底色跟父格走（`_config_cell` 里连带刷），否则选中/常亮时角标会留一块白斑。
-
-        `expandable=True` 时这个角标同时是**按钮**（2026-11-04 用户口径：按需下钻，
-        不再靠「全部」按钮把 63 只一次铺开）：
-        - 收起 → 蓝色粗体票数（蓝色 = 能点），点击摊出这个板块还没看到的票；
-        - 展开 → 变成 `▾`（点它收回）。
-        不写成「4 ▸」是宽度逼出来的：名字列 76px 里 4 字符代码已占 51px，
-        再加一个箭头会顶到字上（实测重叠 6px）。
-
-        没有板块（不该发生，池内票都挂了概念）就不画，返回 None。
-        """
-        if not count or cell is None:
-            return None
-        if expandable:
-            text = "▾" if expanded else str(count)
-            fg = BADGE_FG_ON_DARK if bg == ALERT_STAND_BG else self.ACCENT_BLUE
-        else:
-            text = str(count)
-            fg = BADGE_FG_ON_DARK if bg == ALERT_STAND_BG else BADGE_FG
-        badge = tk.Label(
-            cell,
-            text=text,
-            font=BADGE_FONT,
-            bg=self.NORMAL_BG if bg is None else bg,
-            fg=fg,
-            bd=0,
-            padx=0,
-            pady=0,
-            highlightthickness=0,
-            takefocus=0,
-            cursor="hand2" if expandable else "",
-        )
-        badge.place(relx=1.0, rely=0.0, x=-2, y=1, anchor="ne")
-        badge._scroll_canvas = self.canvas
-        if expandable and on_click is not None:
-            badge.bind("<Button-1>", on_click)
-            badge.bind("<Button-3>", on_click)
-        else:
-            # 角标只有几个像素，但点到它也不该没反应 → 与名字格共用同一套点击
-            badge.bind(
-                "<Button-1>",
-                lambda event, widget=cell: self._forward_click(widget, event),
-            )
-            badge.bind(
-                "<Button-3>",
-                lambda event, widget=cell: self._forward_click(widget, event),
-            )
-        cell._badge = badge
-        cell._badge_expandable = bool(expandable)
-        return badge
 
     @staticmethod
     def _forward_click(widget, event):
@@ -4905,72 +3532,6 @@ class App:
             return self._build_etf_row_items()
         return self._build_l_group_row_items()
 
-    def _legacy_build_featured_row_items(self):
-        """【已停用，保留供参考】老的「精选 + 板块下钻 + 其余」组装逻辑。
-
-        2026-11-18 L 组页改成纯 L 组名单扁平表后不再调用。保留方法体只为历史
-        对照，勿恢复调用 —— 它会把选股器候选票当精选显示进 L 组页。
-        """
-        pool = list(self.display_codes())
-        candidate = list(self.candidate_codes())
-        try:
-            featured = list(self.featured_codes())
-        except Exception:
-            featured = []
-        main_codes = self.visible_codes(featured=featured)
-        shown = set(main_codes)
-        try:
-            sector_counts = self.sector_counts(pool=candidate)
-            buckets = self.sector_buckets()
-            leaders = self.sector_leaders(shown=shown, buckets=buckets)
-        except Exception:
-            sector_counts, leaders = {}, {}
-        expanded = getattr(self, "expanded_sectors", set())
-        items = []
-        # 主表 = 精选（扁平一条线）。两种「下钻行」按需插在它后面（2026-11-04 用户口径）：
-        #   ① 展开了的龙头板块 → 该板块「还没看到」的票，紧跟龙头行，前面画 └；
-        #   ② 表尾「其余 N 只」→ 既不在精选、也不能靠展开看到的票（默认收起）。
-        for code in main_codes:
-            items.append(("stock", code, None))
-            info = leaders.get(code)
-            if info is None or info[0] not in expanded:
-                continue
-            for child in self.sort_codes(info[2], self.sort_key, self.sort_desc):
-                items.append(("stock", child, "child"))
-        # 表尾兜底段：标题条本身也是一行（点它展开/收起），默认收起
-        try:
-            rest_all = self.hidden_codes(shown=shown, leaders=leaders)
-        except Exception:
-            rest_all = []
-        if rest_all:
-            # 标题只写「其余」，只数在右端小字上 —— 别写成「其余 3 只」+「3 只」重复
-            items.append(("header", REST_GROUP_ID, ("其余", rest_all)))
-            if getattr(self, "show_rest", False):
-                for code in self.sort_codes(rest_all, self.sort_key, self.sort_desc):
-                    items.append(("stock", code, None))
-        signature = (
-            tuple(
-                (kind, payload, ("其余", tuple(extra[1])) if kind == "header" else extra)
-                for kind, payload, extra in items
-            ),
-            # 角标数字 / 蓝角标 / 悬停提示都依赖这两份，变了也要重画
-            tuple(sorted(sector_counts.items())),
-            tuple(sorted(
-                (code, info[0], len(info[2])) for code, info in leaders.items()
-            )),
-        )
-        return {
-            "items": items,
-            "leaders": leaders,
-            "sector_counts": sector_counts,
-            "featured": featured,
-            "signature": signature,
-            "shown_count": len(main_codes),
-            "rest_count": len(rest_all),
-            "pool": pool,
-            # 候选池单独带出去给页头复用：一次渲染只算一遍（性能）
-            "candidate": candidate,
-        }
 
     def _build_screen_row_items(self):
         """选股页（2026-11-17）：条件选股结果的**扁平列表**。
@@ -5096,17 +3657,7 @@ class App:
             self._red_hidden = set()
         ctx = self.build_row_items()
         items = ctx["items"]
-        leaders = ctx["leaders"]
-        sector_counts = ctx["sector_counts"]
         signature = ctx["signature"]
-        # 悬停提示复用本轮算好的板块信息（鼠标划过不再重算整条精选链）
-        self._render_sector_counts = sector_counts
-        self._render_leaders = leaders
-        # 静默记录本次渲染的精选栏状态作为基线（行情变化由 check_featured_change 比对提示）
-        try:
-            self._featured_snapshot = tuple(ctx["featured"])
-        except Exception:
-            pass
 
         # 首次渲染：连表头一起建；之后表头复用，只刷新排序箭头
         if not getattr(self, "_header_built", False):
@@ -5121,7 +3672,6 @@ class App:
         self.rows = {}
         self.section_vs_cells = {}
 
-        # 两页都是扁平表（2026-11-18）：选股页=候选结果，L 组页=纯 L 组名单。
         if not ctx["pool"]:
             for entry in getattr(self, "_row_entries", []):
                 self._destroy_row_entry(entry)
@@ -5166,111 +3716,6 @@ class App:
             )
             return
 
-        def append_section_header(row_number, group_id, title, codes):
-            count = len(codes)
-            show_vs = group_id is not None
-            is_rest = group_id == REST_GROUP_ID
-            header_bg, header_fg = self.section_header_colors(group_id)
-            # 段标题条只写板块名；票数做成**右端小字**（跟名字列角标同一套做法），
-            # 这样名字是视觉主体，「· N」不再掺在标题里抢宽度。
-            # 「其余」段前面带 ▸/▾，点标题条就能展开/收起（整条都是点击区）。
-            marker = ""
-            if is_rest:
-                marker = "▾ " if getattr(self, "show_rest", False) else "▸ "
-            left = tk.Label(
-                self.table,
-                text=f"  {marker}{title}",
-                anchor="w",
-                bg=header_bg,
-                fg=header_fg,
-                relief=tk.FLAT,
-                bd=0,
-                highlightthickness=1,
-                highlightbackground=self.BORDER_BG,
-                pady=4,
-                padx=4,
-                font=FONT_AUX_BOLD,
-            )
-            left.grid(
-                row=row_number,
-                column=0,
-                columnspan=4 if show_vs else 6,
-                sticky="nsew",
-            )
-            left._scroll_canvas = self.canvas
-            count_badge = tk.Label(
-                left,
-                text=f"{count} 只",
-                bg=header_bg,
-                fg=self.TEXT_MUTED,
-                font=FONT_AUX,
-                bd=0,
-                padx=0,
-                pady=0,
-                highlightthickness=0,
-                takefocus=0,
-            )
-            count_badge.place(relx=1.0, rely=0.5, x=-6, anchor="e")
-            count_badge._scroll_canvas = self.canvas
-            left._count_badge = count_badge
-            # 真实分组 → 双击改名 / 右键菜单；「其余」段 → 单击整条展开收起
-            if is_rest:
-                left.configure(cursor="hand2")
-                left.bind("<Button-1>", self.toggle_rest)
-            elif is_group_id(group_id):
-                left.configure(cursor="hand2")
-                left.bind(
-                    "<Double-Button-1>",
-                    lambda _event, gid=group_id: self.rename_group(gid),
-                )
-                left.bind(
-                    "<Button-3>",
-                    lambda event, gid=group_id: self.show_group_title_menu(event, gid),
-                )
-            cell_info = {"left": left, "title": title, "count": count_badge}
-            widgets = [left]
-            if show_vs:
-                vs_text, vs_color = self.section_vs_display(group_id, codes)
-                vs = tk.Label(
-                    self.table,
-                    text=vs_text,
-                    anchor="center",
-                    bg=header_bg,
-                    fg=vs_color,
-                    relief=tk.FLAT,
-                    bd=0,
-                    highlightthickness=1,
-                    highlightbackground=self.BORDER_BG,
-                    pady=4,
-                    padx=1,
-                    font=FONT_NUM_BOLD,
-                )
-                vs.grid(row=row_number, column=4, sticky="nsew")
-                vs._scroll_canvas = self.canvas
-                spacer = tk.Label(
-                    self.table,
-                    text="",
-                    bg=header_bg,
-                    relief=tk.FLAT,
-                    bd=0,
-                    highlightthickness=1,
-                    highlightbackground=self.BORDER_BG,
-                )
-                spacer.grid(row=row_number, column=5, sticky="nsew")
-                spacer._scroll_canvas = self.canvas
-                cell_info["vs"] = vs
-                cell_info["spacer"] = spacer
-                widgets.extend((vs, spacer))
-            self.section_vs_cells[group_id] = cell_info
-            return {
-                "key": ("header", group_id, title),
-                "widgets": widgets,
-                "row": None,
-                "cell_info": cell_info,
-                "group_id": group_id,
-                "code": None,
-            }
-
         def append_row(row_number, code, is_child=False):
             turnover_text, turnover_color, turnover_bg = self.display_turnover_cell(code)
             vs_text, vs_color = self.display_vs_qqq(code)
@@ -5278,15 +3723,6 @@ class App:
             name_bg = (
                 self.SELECTED_BG if code in self.selected_codes else self.NORMAL_BG
             )
-            # 右上角的小角标 = 该板块在池内的票数。可展开的龙头（`sector_leaders`）
-            # 还要带 ▾/▴ 当按钮：点它就地把这个板块「还没看到」的票摊出来。
-            sector = self.sector_of(code)
-            count = sector_counts.get(sector, 0) if sector else 0
-            leader_info = leaders.get(code)
-            # 子行（展开出来的板块成员）不挂角标：它们的板块就是上面那个龙头，
-            # 再挂一遍数字纯属重复；名字前加 └ 表示从属关系。
-            if is_child:
-                count = 0
             name_text = self.row_name_text(code, is_child)
             code_cell = self.make_cell(
                 name_text,
@@ -5296,46 +3732,16 @@ class App:
                 font=FONT_BODY,
             )
             try:
-                # 左对齐 + 左边留 3px：代码顶格贴着单元格竖线太挤
                 code_cell.config(bg=name_bg, cursor="hand2", anchor="w", padx=3)
             except tk.TclError:
                 pass
-            if leader_info is not None:
-                group_id, _sector_title, _hidden = leader_info
-                self.attach_sector_badge(
-                    code_cell,
-                    count,
-                    name_bg,
-                    expandable=True,
-                    expanded=self.is_sector_expanded(group_id),
-                    on_click=lambda _event, gid=group_id: self.toggle_sector(gid),
-                )
-            else:
-                self.attach_sector_badge(code_cell, count, name_bg)
-            # 单击 = 选中（可 Ctrl 多选）；点是龙头则**一次单击就展开/收起板块**
-            # （2026-11-04 用户口径：不再要求双击）。右键 = 概念/主题菜单。
-            if leader_info is not None:
-                code_cell.bind(
-                    "<Button-1>",
-                    lambda event, stock=code, gid=leader_info[0]:
-                        self.on_leader_click(event, stock, gid),
-                )
-            else:
-                code_cell.bind(
-                    "<Button-1>",
-                    lambda event, stock=code: self.on_code_click(event, stock),
-                )
+            code_cell.bind(
+                "<Button-1>",
+                lambda event, stock=code: self.on_code_click(event, stock),
+            )
             code_cell.bind(
                 "<Button-3>",
                 lambda event, stock=code: self.on_code_right_click(event, stock),
-            )
-            # 名字格刻意不绑 <Double-Button-1>：Tk 把双击的第二次按下派成 Double
-            # 事件，不会再走 <Button-1> → 双击也只展开一次，不会「展开又收起」。
-            # 价格两列的双击改价各归各，不受这里影响。
-            # 悬停看完整板块名（名字列只有 ~60px，放不下板块名，只能挂在状态栏）
-            code_cell.bind(
-                "<Enter>",
-                lambda _event, stock=code: self.show_sector_hint(stock),
             )
             up_text, up_color = self.alert_up_display(code)
             down_text, down_color = self.alert_down_display(code)
@@ -5451,11 +3857,6 @@ class App:
             action = None  # L 组页末列是催化剂，没有行内动作按钮
             if not spec["catalyst"]:
                 pass
-            elif self.lite_mode:
-                # 🚨 lite 模式（2026-11-09）：末列行内按钮**不建**（纯只读表）。
-                # 行内「L」/「删」都要连牛牛写名单 —— 独立小工具跟主程序同时开时
-                # 会互相覆盖本地名单，所以这一版只做「看名单 + 条件选股 + L 入精选」。
-                action = self.make_cell("", self.TEXT_MUTED, row_number, spec["last_col"])
             elif joined:
                 action = tk.Label(
                     self.table,
@@ -5500,9 +3901,6 @@ class App:
                     self.add_stock_to_group(stock, GROUP_L),
                 )
             row["action"] = action
-            # 首屏就按当前状态上色（常亮/闪灯可能在这次 render 之前就已成立）。
-            # 差异渲染里这一行还没登记到 self.rows，所以直接对本行上色，
-            # 不再走遍历 self.rows 的 _apply_stand_bg / _apply_flash_bg。
             self._paint_row_state(row, code, is_child)
             return {
                 "key": ("stock", code, bool(is_child)),
@@ -5511,24 +3909,12 @@ class App:
                 "cell_info": None,
                 "group_id": None,
                 "code": code,
-                "badge_state": badge_state_for(code, is_child),
                 "joined": joined,
             }
 
-        def badge_state_for(code, is_child):
-            """角标的四要素（数字 / 能不能点 / 是否展开 / 板块 ID）——变了才重建。"""
-            sector = self.sector_of(code)
-            count = 0 if is_child else (sector_counts.get(sector, 0) if sector else 0)
-            info = None if is_child else leaders.get(code)
-            gid = info[0] if info else None
-            return (count, info is not None,
-                    bool(info and self.is_sector_expanded(gid)), gid)
-
         def item_key(item):
-            """行的稳定身份：同一只票只要还是「主表/子行」就复用同一批控件。"""
+            """行的稳定身份：同一只票复用同一批控件。"""
             kind, payload, extra = item
-            if kind == "header":
-                return ("header", payload, extra[0])
             return ("stock", payload, extra == "child")
 
         def reuse_entry(entry, row_number, item):
@@ -5540,36 +3926,8 @@ class App:
                 except tk.TclError:
                     pass
             kind, payload, extra = item
-            if kind == "header":
-                title, codes = extra
-                cell_info = entry["cell_info"]
-                is_rest = payload == REST_GROUP_ID
-                marker = (
-                    ("▾ " if getattr(self, "show_rest", False) else "▸ ")
-                    if is_rest else ""
-                )
-                header_bg, header_fg = self.section_header_colors(payload)
-                self._config_cell(cell_info["left"],
-                                  text=f"  {marker}{title}", bg=header_bg, fg=header_fg)
-                count_badge = cell_info.get("count")
-                if count_badge is not None:
-                    try:
-                        count_badge.config(text=f"{len(codes)} 只", bg=header_bg,
-                                           fg=self.TEXT_MUTED)
-                    except tk.TclError:
-                        pass
-                vs = cell_info.get("vs")
-                if vs is not None:
-                    vs_text, vs_color = self.section_vs_display(payload, codes)
-                    self._config_cell(vs, text=vs_text, fg=vs_color, bg=header_bg)
-                spacer = cell_info.get("spacer")
-                if spacer is not None:
-                    self._config_cell(spacer, bg=header_bg)
-                return
-
             code, is_child = payload, (extra == "child")
             row = entry["row"]
-            # 数值就地刷：这些格子本来就由 refresh_*_cell 维护，复用时再对一次账
             turnover_text, turnover_color, turnover_bg = self.display_turnover_cell(code)
             vs_text, vs_color = self.display_vs_qqq(code)
             change_text, change_color = self.display_change_pct(code)
@@ -5589,37 +3947,6 @@ class App:
                 cat_text, cat_color = self.catalyst_for(code)
                 self._config_cell(row["catalyst_last"], text=cat_text, fg=cat_color)
             self._config_cell(row["code"], text=self.row_name_text(code, is_child))
-            # 角标 + 名字格点击：只有龙头身份/展开状态变了才重建小 Label、换绑定
-            state = badge_state_for(code, is_child)
-            if entry.get("badge_state") != state:
-                count, expandable, expanded, gid = state
-                old_badge = getattr(row["code"], "_badge", None)
-                if old_badge is not None:
-                    try:
-                        old_badge.destroy()
-                    except tk.TclError:
-                        pass
-                    row["code"]._badge = None
-                name_bg = self.SELECTED_BG if code in self.selected_codes else self.NORMAL_BG
-                if self.alert_stand.get(code):
-                    name_bg = ALERT_STAND_BG
-                if expandable:
-                    self.attach_sector_badge(
-                        row["code"], count, name_bg, expandable=True, expanded=expanded,
-                        on_click=lambda _event, g=gid: self.toggle_sector(g),
-                    )
-                    row["code"].bind(
-                        "<Button-1>",
-                        lambda event, stock=code, g=gid:
-                            self.on_leader_click(event, stock, g),
-                    )
-                else:
-                    self.attach_sector_badge(row["code"], count, name_bg)
-                    row["code"].bind(
-                        "<Button-1>",
-                        lambda event, stock=code: self.on_code_click(event, stock),
-                    )
-                entry["badge_state"] = state
             # 第 6 列「L / 删」：只有成员身份变了才改字与点击命令
             # （L 组页这列已是催化剂，action=None，_config_cell 会安全跳过）
             joined = code in self.group_stocks(GROUP_L)
@@ -5663,9 +3990,6 @@ class App:
                 if pool:
                     entry = pool.pop(0)
                     reuse_entry(entry, row_number, item)
-                elif kind == "header":
-                    title, codes = extra
-                    entry = append_section_header(row_number, payload, title, codes)
                 else:
                     entry = append_row(row_number, payload, extra == "child")
             except Exception as error:
@@ -5743,23 +4067,12 @@ class App:
         self.schedule_push_sort()
 
     def get_ordered(self):
-        """落盘/写回用的顺序：**与当前在看哪个视图无关**（2026-11-04 晚）。
-
-        「全部」视图改成按概念分组后，若继续拿 `iter_s_sections()` 拼顺序，
-        同一份名单会因为「用户当时停在精选还是全部」而写出两种顺序 ——
-        后台刷新又会自动落盘，等于切换视图就悄悄改了牛牛里的排序。
-        这里固定成一条线：精选（按排序键，RS 降序）优先，其余显示池票跟上。
-        最后仍然去重取首次出现位置。
-        """
-        ordered = [
-            code for code in self.featured_codes()
-            if code != BENCHMARK_CODE
-        ]
-        ordered.extend(
-            code for code in self.display_codes()
-            if code != BENCHMARK_CODE
+        """落盘/写回用的顺序：按当前 L 组排序键排序，QQQ 放末尾。"""
+        codes = self.sort_codes(
+            self.l_group_display_codes(), self.sort_key, self.sort_desc
         )
-        if BENCHMARK_CODE in self.display_codes():
+        ordered = [code for code in codes if code != BENCHMARK_CODE]
+        if BENCHMARK_CODE in codes:
             ordered.append(BENCHMARK_CODE)
         return list(dict.fromkeys(ordered))
 
@@ -5900,12 +4213,6 @@ class App:
             # 签名算不出来就退回保守做法：重建一次，绝不让界面停在旧表
             self.render_rows()
             return
-        # 🔔 新龙头提示：这一轮已经算好 leaders，直接复用（零额外开销）。
-        # 挂在同步链路上 → 30 秒快照回来就会检查，不再只等 5 分钟 K 线。
-        # 龙头提示比「精选变化」更重要 → 它后写，覆盖同一条提示条。
-        leader_parts = self.check_leader_change(ctx.get("leaders"))
-        if leader_parts:
-            self.show_featured_alert([], [], leader_parts)
         if ctx["signature"] == getattr(self, "_render_signature", None):
             self.refresh_count(
                 shown_count=ctx["shown_count"],
@@ -5927,11 +4234,7 @@ class App:
         self._sort_sync_job = None
         if self.closed:
             return
-        # 精选栏变化提示：与上一次渲染的精选栏比对（须在 sync_table_order 之前）
-        self.check_featured_change()
         self.sync_table_order()
-        # 只更新本地顺序。自动 MOVE_OUT+ADD 写回会清掉牛牛自定义图标；
-        # 需要同步顺序时由用户点「写回排序」或表头排序。
         self.persist_sort_order()
 
     def get_change_vs_prev_close_pct(self, code):
@@ -6025,49 +4328,9 @@ class App:
         """
         return self.get_relative_strength(code)
 
-    def get_group_sort_change(self, codes):
-        """板块内按**排序价**的等权平均涨跌幅（%）；用于**分栏先后**，避免栏序抖动。"""
-        values = []
-        for code in codes:
-            value = self.get_sort_change_pct(code)
-            if value is not None:
-                values.append(value)
-        if not values:
-            return None
-        return sum(values) / len(values)
 
-    def get_group_avg_change(self, codes):
-        """组内等权平均涨跌幅（%）；无有效样本时返回 None。"""
-        values = []
-        for code in codes:
-            val = self.get_change_vs_prev_close_pct(code)
-            if val is not None:
-                values.append(val)
-        if not values:
-            return None
-        return sum(values) / len(values)
 
-    def get_group_avg_turnover(self, codes):
-        """组内等权平均换手率（%）；无有效样本时返回 None。"""
-        values = []
-        for code in codes:
-            val = self.get_pm_turnover_rate(code)
-            if val is not None:
-                values.append(val)
-        if not values:
-            return None
-        return sum(values) / len(values)
 
-    def get_group_relative_strength(self, codes):
-        """组内等权平均相对强度；无有效样本时返回 None。"""
-        values = []
-        for code in codes:
-            value = self.get_relative_strength(code)
-            if value is not None:
-                values.append(value)
-        if not values:
-            return None
-        return sum(values) / len(values)
 
     def display_vs_qqq(self, code):
         diff = self.get_relative_strength(code)
@@ -6103,53 +4366,10 @@ class App:
         color = self.SIGNAL_GREEN if pct > 0 else (self.SIGNAL_RED if pct < 0 else self.TEXT_SECONDARY)
         return f"{pct:+.2f}%", color
 
-    def display_group_vs(self, codes):
-        diff = self.get_group_relative_strength(codes)
-        if diff is None:
-            return "-", self.SECTION_FG
-        if diff > 0:
-            color = self.SIGNAL_GREEN
-        elif diff < 0:
-            color = self.SIGNAL_RED
-        else:
-            color = self.SECTION_FG
-        return f"{diff:+.2f}%", color
 
-    def section_header_colors(self, group_id):
-        """分栏表头底色/字色；「精选」栏用深底白字区分。"""
-        if group_id == FEATURED_GROUP_ID:
-            return self.FEATURED_HEADER_BG, self.FEATURED_HEADER_FG
-        return self.SECTION_BG, self.SECTION_FG
 
-    def section_vs_display(self, group_id, codes):
-        """分栏表头相对强度文本/颜色（精选栏深底，绿/红换成亮色保证可读）。"""
-        text, color = self.display_group_vs(codes)
-        if group_id == FEATURED_GROUP_ID:
-            if color == self.SIGNAL_GREEN:
-                color = self.FEATURED_UP
-            elif color == self.SIGNAL_RED:
-                color = self.FEATURED_DOWN
-            else:
-                color = self.FEATURED_HEADER_FG
-        return text, color
 
     def refresh_section_headers(self):
-        if not self.is_pool_view() or not self.section_vs_cells:
-            self.refresh_count()
-            return
-        for group_id, title, codes in self.iter_s_sections():
-            info = self.section_vs_cells.get(group_id)
-            if info is None:
-                continue
-            left = info.get("left")
-            header_title = info.get("title") or title
-            # 票数在段标题条的**子 Label**上（不是标题文字的一部分），两处都要刷
-            self._config_cell(left, text=f"  {header_title}")
-            self._config_cell(info.get("count"), text=f"{len(codes)} 只")
-            vs = info.get("vs")
-            if vs is not None and group_id is not None:
-                vs_text, vs_color = self.section_vs_display(group_id, codes)
-                self._config_cell(vs, text=vs_text, fg=vs_color)
         self.refresh_count()
 
     def get_pm_volume_value(self, code):
@@ -6204,22 +4424,36 @@ class App:
         return text, fg, bg
 
     def _config_cell(self, widget, **kwargs):
-        if widget is None:
+        if widget is None or not kwargs:
             return
         try:
-            if widget.winfo_exists():
-                widget.config(**kwargs)
-                # 名字格右上角的板块角标是子 Label，父格换底色时它不会自动跟，
-                # 不刷就会在选中蓝/常亮墨绿上留一块白斑（`attach_sector_badge`）。
-                badge = getattr(widget, "_badge", None)
-                if badge is not None and badge.winfo_exists() and "bg" in kwargs:
-                    bg = kwargs["bg"]
-                    on_dark = bg == ALERT_STAND_BG
-                    # 可展开的角标是蓝色的（蓝色 = 能点），换底色时别把这点刷没
-                    if getattr(widget, "_badge_expandable", False) and not on_dark:
-                        badge_fg = self.ACCENT_BLUE
-                    else:
-                        badge_fg = BADGE_FG_ON_DARK if on_dark else BADGE_FG
+            if not widget.winfo_exists():
+                return
+            last_cfg = getattr(widget, "_last_cell_cfg", None)
+            if last_cfg is None:
+                diff = kwargs
+                widget._last_cell_cfg = dict(kwargs)
+            else:
+                diff = {k: v for k, v in kwargs.items() if last_cfg.get(k) != v}
+                if diff:
+                    last_cfg.update(diff)
+            if diff:
+                widget.config(**diff)
+            # 名字格右上角的板块角标是子 Label，父格换底色时它不会自动跟，
+            # 不刷就会在选中蓝/常亮墨绿上留一块白斑（`attach_sector_badge`）。
+            badge = getattr(widget, "_badge", None)
+            if badge is not None and badge.winfo_exists() and "bg" in kwargs:
+                bg = kwargs["bg"]
+                on_dark = bg == ALERT_STAND_BG
+                # 可展开的角标是蓝色的（蓝色 = 能点），换底色时别把这点刷没
+                if getattr(widget, "_badge_expandable", False) and not on_dark:
+                    badge_fg = self.ACCENT_BLUE
+                else:
+                    badge_fg = BADGE_FG_ON_DARK if on_dark else BADGE_FG
+                badge_cfg = getattr(badge, "_last_badge_cfg", None)
+                target_badge = (bg, badge_fg)
+                if badge_cfg != target_badge:
+                    badge._last_badge_cfg = target_badge
                     badge.config(bg=bg, fg=badge_fg)
         except tk.TclError:
             pass
@@ -6765,20 +4999,36 @@ class App:
             return
         self._alert_job_running = True
         session_day = self.session_day
+        now_et_start = eastern_now()
+        pm_locked_now = now_et_start.time() >= PRE_LOCK_TIME
+        daily_cache_snapshot = dict(getattr(self, "_alert_daily_cache", {}))
+        pm_locked_snapshot = set(getattr(self, "_alert_pm_locked", ()))
+
+        # 09:26 ET 后盘前高低已锁定，且日K已缓存的票无需每 5 分钟重复拉 1000 根 1M K + 日K
+        need_1m_codes = [
+            c for c in codes
+            if not (
+                pm_locked_now
+                and c in pm_locked_snapshot
+                and c in daily_cache_snapshot
+                and c in self.alert_metrics
+            )
+        ]
+        need_daily_codes = [c for c in codes if c not in daily_cache_snapshot]
+        if not need_1m_codes and not need_daily_codes:
+            self._alert_job_running = False
+            self._alert_base_at = time.monotonic()
+            return
 
         def work(ctx):
             # ⚠️ 富途正股订阅额度是**全局共享**的（总额度 100、期权 20）：
             #   · 每只股票 × 每种 K 线类型 = 1 个额度（订阅才耗额度，拉取不耗）
             #   · 额度是全局的，多个连接一起抢；本连接 close() 只回收自己那份
-            # 旧写法「47 只 × (K_1M + K_DAY)」= 94 额度，加上 5 分钟 K 线任务直接超限
-            # → subscribe 返回非 RET_OK → 整轮基准作废 → 提醒价全显示 `-`
-            # （2026-10-27 实测事故，错误日志：「订阅额度不足（已用正股额度：32/100）」）
-            #
             # 现在：**只订阅 K_1M**（47 额度，与轮询任务互斥、加上 5M 任务峰值 < 60）；
-            #       日 K 走 `request_history_kline` —— 零额度，限频 60 次/30s（47 次安全）。
-            # 注意 1M **不能**改用 request_history_kline（实测会被截断到 40 根，算不出盘前段）。
+            #       日 K 走 `request_history_kline` —— 零额度，限频 60 次/30s，当日缓存只拉一次。
             subscribed = set()
             problems = []
+            message = ""
 
             def _subscribe(target):
                 try:
@@ -6800,34 +5050,38 @@ class App:
                     except TypeError:
                         return ctx.subscribe(target, [SubType.K_1M], subscribe_push=False)
 
-            ret, message = _subscribe(codes)
-            if ret == RET_OK:
-                subscribed.update(codes)
-            else:
-                # 整块失败不废全池：分块重试（20 只一块），失败块记下来跳过
-                for start in range(0, len(codes), 20):
-                    chunk = codes[start:start + 20]
-                    r2, m2 = _subscribe(chunk)
-                    if r2 == RET_OK:
-                        subscribed.update(chunk)
-                    else:
-                        problems.append(f"{chunk[0]}…{chunk[-1]}：{m2}")
+            if need_1m_codes:
+                ret, message = _subscribe(need_1m_codes)
+                if ret == RET_OK:
+                    subscribed.update(need_1m_codes)
+                else:
+                    # 整块失败不废全池：分块重试（20 只一块），失败块记下来跳过
+                    for start in range(0, len(need_1m_codes), 20):
+                        chunk = need_1m_codes[start:start + 20]
+                        r2, m2 = _subscribe(chunk)
+                        if r2 == RET_OK:
+                            subscribed.update(chunk)
+                        else:
+                            problems.append(f"{chunk[0]}…{chunk[-1]}：{m2}")
 
-            # 日 K（昨高/昨低/昨收）：零额度接口，限频 60 次/30s
-            daily_map = {}
+            # 日 K（昨高/昨低/昨收 + 顺带算 20 日均量供 L 组达标筛查复用）：
+            # 零额度接口，限频 60 次/30s；当日每票只拉一次并缓存。
+            daily_map = dict(daily_cache_snapshot)
+            new_daily = {}
+            new_avg_vol = {}
             now_et = eastern_now()
-            start_str = (now_et - timedelta(days=14)).strftime("%Y-%m-%d")
+            start_str = (now_et - timedelta(days=90)).strftime("%Y-%m-%d")
             end_str = now_et.strftime("%Y-%m-%d %H:%M:%S")
             has_rhk = hasattr(ctx, "request_history_kline")
-            if has_rhk:
-                for code in codes:
+            if has_rhk and need_daily_codes:
+                for code in need_daily_codes:
                     try:
                         res = ctx.request_history_kline(
                             code=code,
                             start=start_str,
                             end=end_str,
                             ktype=SubType.K_DAY,
-                            max_count=10,
+                            max_count=LQUAL_KLINE_MAX,
                             extended_time=True,
                             session=Session.ETH,
                         )
@@ -6844,9 +5098,14 @@ class App:
                         continue
                     if frame is not None and not frame.empty:
                         daily_map[code] = frame
+                        new_daily[code] = frame
+                        avg_v = average_daily_volume(frame)
+                        if avg_v is not None:
+                            new_avg_vol[code] = avg_v
 
             results = {}
-            for code in codes:
+            newly_locked = set()
+            for code in need_1m_codes:
                 if code not in subscribed:
                     continue
                 try:
@@ -6863,15 +5122,18 @@ class App:
                     continue
                 m2 = daily_map.get(code)
                 try:
-                    results[code] = compute_session_metrics(m1, m2, session_date=session_day)
+                    metrics = compute_session_metrics(m1, m2, session_date=session_day)
+                    results[code] = metrics
+                    if pm_locked_now and metrics.get("has_pre"):
+                        newly_locked.add(code)
                 except Exception as error:
                     print(f"{code} 提醒基准计算异常：{error}")
             if problems:
                 print(f"提醒基准：部分订阅失败（{len(problems)} 块）：{problems[0]}")
-            if not subscribed:
+            if need_1m_codes and not subscribed:
                 # 一只都订不到 → 明确报错（多半是订阅额度被抢光），别静默出个空基准
                 return ("__error__", f"1分钟K 订阅失败（额度不足？）：{message}")
-            return results
+            return (results, new_daily, new_avg_vol, newly_locked)
 
         def done(result):
             self._alert_job_running = False
@@ -6881,19 +5143,32 @@ class App:
             if isinstance(result, tuple) and result and result[0] == "__error__":
                 self.report_background_error("提醒基准", result[1])
                 return
-            if not isinstance(result, dict):
-                return
             if self.session_day != session_day:
                 # 跨 04:00 会话翻转：昨天的基准值整体丢弃
                 return
-            self.alert_metrics.update(result)
-            self.refresh_all_alert_cells()
+            if isinstance(result, tuple) and len(result) == 4:
+                metrics_map, new_daily, new_avg_vol, newly_locked = result
+                if new_daily:
+                    self._alert_daily_cache.update(new_daily)
+                if new_avg_vol:
+                    self.l_qual_avg_volume.update(new_avg_vol)
+                if newly_locked:
+                    self._alert_pm_locked.update(newly_locked)
+                if metrics_map:
+                    self.alert_metrics.update(metrics_map)
+                    self.refresh_all_alert_cells()
+            elif isinstance(result, dict):
+                self.alert_metrics.update(result)
+                self.refresh_all_alert_cells()
 
         self.run_futu_background(work, done, label="提醒基准")
 
     def schedule_alert_poll(self):
         """轮询任务：只看最后两根 1 分钟 K，判断是否穿过提醒价。"""
         if self.closed or self._alert_job_running or detect_cross is None:
+            return
+        now_t = eastern_now().time()
+        if not (ALERT_POLL_START <= now_t <= ALERT_POLL_END):
             return
         codes = self.alert_poll_codes()
         if not codes:
@@ -6953,17 +5228,20 @@ class App:
                 frame = frame.dropna(subset=["high", "low"]).sort_values("_datetime")
                 if len(frame) < 2:
                     continue
-                bars = []
-                for _, row in frame.tail(ALERT_POLL_BARS).iterrows():
-                    close_value = pd.to_numeric(row.get("close"), errors="coerce")
-                    bars.append(
-                        (
-                            str(row.get("time_key", "")),
-                            float(row["high"]),
-                            float(row["low"]),
-                            None if pd.isna(close_value) else float(close_value),
-                        )
+                tail = frame.tail(ALERT_POLL_BARS)
+                time_keys = tail["time_key"].tolist() if "time_key" in tail.columns else [""] * len(tail)
+                highs = tail["high"].tolist()
+                lows = tail["low"].tolist()
+                closes = tail["close"].tolist() if "close" in tail.columns else [None] * len(tail)
+                bars = [
+                    (
+                        str(tk_val),
+                        float(hi),
+                        float(lo),
+                        None if (cl is None or pd.isna(cl)) else float(cl),
                     )
+                    for tk_val, hi, lo, cl in zip(time_keys, highs, lows, closes)
+                ]
                 results.append((code, bars))
             return results
 
@@ -7297,8 +5575,6 @@ class App:
         state["stocks"] = new_stocks
         state["synced"] = True
         self.save_group_stocks(group_key)
-        # 同步后把手动精选收敛到实际名单（票已不在组内则自动移出精选）
-        self.prune_featured_pins()
 
         self.selected_codes.clear()
         if switch_view:
@@ -7306,9 +5582,6 @@ class App:
             self.view_mode = self.group_view(group_key)
             self.paint_view_tabs()
             self.refresh_action_bar()
-            self.prune_stock_groups()
-            self.reload_concepts_from_file(quiet=True)
-            self.apply_stock_concepts_from_file(persist=True, quiet=True)
             order_changed = self.persist_sort_order()
         else:
             order_changed = False
@@ -7347,19 +5620,6 @@ class App:
             seed["float_shares"] = shares
         return seed
 
-    def red_strip_allowed(self):
-        """红档**剔出 L** 的时间闸门：与「红档不显示」同时刻（09:30 开盘后）。
-
-        2026-11-04 用户口径：剔出和隐藏必须同时发生。分成 09:00 / 09:30 两道闸门时，
-        09:00~09:29 会出现「票已经从 L 移除、但表格里还看得见」的中间态。
-        开盘前不判：04:00 盘前量≈0，任何票都像红档（2026-10-06 整组被删就是这个坑）。
-        """
-        now = eastern_now()
-        if is_weekend(now):
-            return False, "周末不执行"
-        if now.time() < RED_STRIP_START_TIME:
-            return False, f"美东 {RED_STRIP_START_TIME:%H:%M} 开盘前不剔红"
-        return True, None
 
     def red_hide_allowed(self):
         """「红档不显示」的时间闸门：**开盘后**才隐藏（用户 2026-11-03 选定）。
@@ -7374,99 +5634,8 @@ class App:
             return False, f"美东 {RED_HIDE_START_TIME:%H:%M} 开盘前不隐藏红档"
         return True, None
 
-    def plan_pool_rules(self):
-        """本轮要「移出」与「加入」的票（主线程算：概念分栏与价格都在内存里）。
 
-        返回 {"remove": [...], "add": [...], "red_skip": 原因或 None}
 
-        `add` 只来自 `featured_auto_codes()` —— 严格三层后它只认选股器候选，
-        所以「精选自动补进 L」不会把 L 组自己遗留的非候选票再灌一遍；
-        `remove`（红档剔除）仍针对 L 组全票，与候选资格无关。
-        """
-        l_codes = list(self.group_stocks(GROUP_L))
-        l_set = set(l_codes)
-        allowed, red_skip = self.red_strip_allowed()
-        remove = []
-        if allowed and l_codes:
-            for code in l_codes:
-                confirmed, _why, _rate, _display = pm_red_verdict(
-                    self.pool_rule_seed(code), self.get_pm_turnover_rate(code)
-                )
-                if confirmed:
-                    remove.append(code)
-            # 全员判红 → 几乎一定是行情没就绪/字段异常，宁可不动
-            if remove and len(remove) == len(l_codes) and len(l_codes) >= 2:
-                red_skip = f"全部 {len(l_codes)} 只都判成红档，疑似数据异常"
-                remove = []
-
-        remove_set = set(remove)
-        add = []
-        for code in self.featured_auto_codes():
-            if code in l_set or code in remove_set or code == BENCHMARK_CODE:
-                continue
-            # 精选票本身是红档就不进：否则下一轮又被剔出去，来回震荡
-            confirmed, _why, _rate, _display = pm_red_verdict(
-                self.pool_rule_seed(code), self.get_pm_turnover_rate(code)
-            )
-            if confirmed:
-                continue
-            add.append(code)
-        return {"remove": remove, "add": add, "red_skip": red_skip}
-
-    def schedule_pool_rules(self, group_key=GROUP_L, delay_ms=None):
-        if self.closed or group_key != GROUP_L:
-            return
-        if delay_ms is None:
-            delay_ms = 800
-        if self._pool_rules_job is not None:
-            try:
-                self.root.after_cancel(self._pool_rules_job)
-            except tk.TclError:
-                pass
-            self._pool_rules_job = None
-        self._pool_rules_job = self.root.after(delay_ms, self.run_pool_rules)
-
-    def run_pool_rules(self):
-        """🔒 **已停用**（2026-11-05 用户口径「方案 1：软件不碰牛牛名单」）。
-
-        原来这里做两件事：**剔红档**（MOVE_OUT 牛牛）+ **补精选**（ADD 牛牛）。
-        现在两条都**不再执行** —— 牛牛 L 组彻底变成「你盘前手工建的名单」，
-        软件对它**只读不写**。
-
-        为什么必须停（这是「L 组被污染、隐藏的票又回来」的根源）：
-          · 补精选 ADD 是「只加不减」的 → L 组越攒越多，你盘前建的名单会被
-            软件塞进一堆自动票，第二天你看到的就不是自己建的那个组了；
-          · 自动 MOVE_OUT 剔红 = 软件擅自改你的名单；
-          · 两者都让「隐藏一只票」不可靠：被自动 ADD 进来的票，
-            你在软件里藏掉它，它还占着牛牛名次。
-
-        保留 `plan_pool_rules()` 作为**纯计算**（状态栏还能告诉你
-        「有几只红档、几只自动票没进 L 组」），但**不执行任何写回**。
-        用户要写回牛牛，只能显式点「写回排序」（只调名次，不增删成员）。
-
-        本方法保留而非删除：smoke 里有静态锁，防止旧逻辑复活。
-        """
-        self._pool_rules_job = None
-        if self.closed or self._pool_rules_running or self.busy():
-            return
-        group_key = GROUP_L
-        group_name = group_key
-        plan = self.plan_pool_rules()
-        remove = list(plan["remove"])
-        add = list(plan["add"])
-        red_skip = plan["red_skip"]
-
-        # 🔒 只报告、不写回牛牛（用户口径：软件不碰牛牛 L 组）
-        count = len(self.group_stocks(group_key))
-        parts = [f"{group_name} 组 {count} 只（软件只读，未改动牛牛）"]
-        if remove:
-            parts.append(f"红档 {len(remove)} 只（不自动移出，需要可手动删）")
-        if add:
-            parts.append(f"自动票 {len(add)} 只未进 L 组（不自动加入）")
-        if red_skip:
-            parts.append(f"未剔红：{red_skip}")
-        self.set_sync_status(" · ".join(parts))
-        return
 
 
     def verify_watch_groups_hint(self):
@@ -7535,6 +5704,10 @@ class App:
             self.set_sync_status(f"正在筛查 L 组 {len(codes)} 只（市值 + 20 日均量）…")
 
         snapshot_mv = dict(self.l_qual_market_val)
+        cached_avg = {
+            c: v for c, v in getattr(self, "l_qual_avg_volume", {}).items()
+            if v is not None
+        }
 
         def work(ctx):
             avg_map = {}
@@ -7544,12 +5717,7 @@ class App:
             has_rhk = hasattr(ctx, "request_history_kline")
 
             def _fetch_avg(code):
-                """拉日 K 算 20 日均量；命中富途 60次/30s 限频就等一轮重试。
-
-                2026-11-26 实测事故：exe 启动时提醒基准（全池日 K）先把限频额度
-                吃满，6s 后筛查 9 只票全部 `ret=-1 频率太高` → avg 全 None →
-                no_data → L 组一只都不高亮。等待 31s 后重试一轮即可拿全。
-                """
+                """拉日 K 算 20 日均量；命中富途 60次/30s 限频就等一轮重试。"""
                 for attempt in range(2):
                     frame = None
                     if has_rhk:
@@ -7577,13 +5745,18 @@ class App:
                     return average_daily_volume(frame)
                 return None
 
-            for index, code in enumerate(codes):
-                # 限频保护：60 次/30s，每只间隔 0.5s 稳妥（L 组一般 < 100 只）
-                if index and index % 50 == 0:
+            fetched_count = 0
+            for code in codes:
+                if code in cached_avg:
+                    avg_map[code] = cached_avg[code]
+                    continue
+                # 限频保护：60 次/30s，仅在真正发请求时按需间隔
+                if fetched_count and fetched_count % 50 == 0:
                     time.sleep(30)
-                elif index:
+                elif fetched_count:
                     time.sleep(0.5)
                 avg_map[code] = _fetch_avg(code)
+                fetched_count += 1
 
             # 市值缺失的票补一次快照（快照限频宽松，批量 200/次）
             missing = [c for c in codes if snapshot_mv.get(c) is None]
@@ -8366,7 +6539,6 @@ class App:
             self.root.after(80, lambda stock=code: self.initialize_added(stock))
             # 只 ADD，不 schedule_push_sort：整组重建会清掉牛牛自定义图标。
             self.set_sync_status(f"{short_code(code)} 已加入 {group_key} 组 / 牛牛")
-            self.schedule_auto_classify_on_add(code, group_key)
 
         self.run_futu_background(work, done, label="行内加入L")
 
@@ -8450,10 +6622,6 @@ class App:
                         target_stocks.append(code)
                 self.save_group_stocks(group_key)
                 self._groups[group_key]["synced"] = True
-                # 只给新票按概念表归类，不做全局重排（避免误清其他分类）
-                self.reload_concepts_from_file(quiet=True)
-                for code in added:
-                    self.assign_from_stock_concept(code, group_key)
             self.render_rows()
             if not ok:
                 self.set_sync_status(
@@ -8723,17 +6891,12 @@ class App:
             self.stocks = [item for item in self.stocks if item != code]
             self.save_group_stocks()
             self.selected_codes.discard(code)
-            self.prune_featured_pins()
-            # 还在选股池里的票只是「退出 L」，不该连概念分类一起抹掉 ——
-            # 否则用户从 L 摘掉一只再看表格，它掉进「未分类」里，还得重新归类。
             if code in self.screen_stocks:
                 self.render_rows()
                 self.set_sync_status(
                     f"{short_code(code)} 已退出 {group_name} 组 / 牛牛（仍在选股池，可再点「L」加回）"
                 )
                 return
-            self.stock_groups.pop(code, None)
-            self.persist_stock_groups()
             self.render_rows()
             self.cleanup_unused([code])
             self.set_sync_status(f"{short_code(code)} 已从 {group_name} / 牛牛删除")
@@ -8783,11 +6946,6 @@ class App:
             self.stocks = [c for c in snapshot if c not in target_set]
             self.save_group_stocks()
             self.selected_codes.difference_update(target_set)
-            self.prune_featured_pins()
-            for code in targets:
-                if code not in self.screen_stocks:
-                    self.stock_groups.pop(code, None)
-            self.persist_stock_groups()
             self.render_rows()
             self.cleanup_unused(targets)
             self.set_sync_status(f"已从 L 组 / 牛牛移出 {len(targets)} 只")
@@ -8859,10 +7017,6 @@ class App:
             self.stocks = []
             self.save_group_stocks(GROUP_L)
             self.selected_codes.clear()
-            self.stock_groups.clear()
-            self.save_group_map(GROUP_L)
-            self.featured_pins = []
-            self.persist_featured_pins()
             self.render_rows()
             self.cleanup_unused(removed)
         finally:
@@ -8956,14 +7110,6 @@ class App:
             ]
             self.save_group_stocks(GROUP_L)
             self.selected_codes.difference_update(target_set)
-            self._groups[GROUP_L]["pins"] = [
-                c for c in self._groups[GROUP_L]["pins"] if c not in target_set
-            ]
-            self.save_group_pins(GROUP_L)
-            for code in targets:
-                if code not in self.screen_stocks:
-                    self._groups[GROUP_L]["groups"].pop(code, None)
-            self.save_group_map(GROUP_L)
             for code in targets:
                 self.l_qual_reasons.pop(code, None)
                 self.l_qual_avg_volume.pop(code, None)
@@ -9059,11 +7205,7 @@ class App:
             self.futu_synced = True
             self.stocks = []
             self.save_group_stocks()
-            self.featured_pins = []
-            self.persist_featured_pins()
             self.selected_codes.clear()
-            self.stock_groups.clear()
-            self.save_group_map()
             self.render_rows()
             self.cleanup_unused(cleanup_codes)
             if remain:
@@ -9111,9 +7253,6 @@ class App:
             ):
                 mapping.pop(code, None)
             self._prev_close_conflict.discard(code)
-        if pending:
-            for key in GROUP_KEYS:
-                self.save_group_map(key)
         self.unsubscribe_5m(pending)
 
     def initialize(self):
@@ -9196,28 +7335,6 @@ class App:
             self.root.after(80, self.schedule_kline_refresh_async)
 
 
-    def schedule_auto_classify_on_add(self, code, group_key=None):
-        """加票后：仅按概念表分类；未命中进未分类（不调富途）。"""
-        group_key = group_key or self.group_key
-        if self.closed or not code:
-            return
-        if code in self._groups[group_key]["groups"]:
-            return
-
-        # 每次加票重读文件，改完概念表不用重启也能立刻生效
-        self.reload_concepts_from_file(quiet=True)
-        if self.assign_from_stock_concept(code, group_key):
-            if group_key == self.group_key:
-                self.render_rows()
-            title = self.stock_concepts.get(code, "")
-            self.set_sync_status(
-                f"{short_code(code)} 已加入并按概念表分到「{title}」"
-            )
-            return
-
-        self.set_sync_status(
-            f"{short_code(code)} 已加入 · 概念表无条目，进{UNCLASSIFIED_TITLE}"
-        )
 
     def initialize_added(self, code):
         if self.closed or not self.in_pool(code):
@@ -9263,6 +7380,8 @@ class App:
             mapping.clear()
         # 提醒相关：新交易日的盘前高低要重新算；手动价是「昨天的临时覆盖」→ 一并作废
         self.alert_metrics.clear()
+        self._alert_daily_cache.clear()
+        self._alert_pm_locked.clear()
         self.alert_last_bar.clear()
         self.alert_stand.clear()
         self.alert_fired.clear()

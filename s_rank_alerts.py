@@ -116,19 +116,22 @@ def compute_premarket_levels(data, session_date=None):
     if frame.empty:
         return empty
 
-    minutes = _session_minutes(frame[TIME_KEY_COLUMN])
-    valid = minutes.notna().to_numpy()
+    if "_datetime" in frame.columns and pd.api.types.is_datetime64_any_dtype(frame["_datetime"]):
+        dt_index = pd.DatetimeIndex(frame["_datetime"])
+    else:
+        dt_index = pd.DatetimeIndex(pd.to_datetime(frame[TIME_KEY_COLUMN], errors="coerce"))
+    valid = ~dt_index.isna()
     if not valid.any():
         return empty
     frame = frame.loc[valid].reset_index(drop=True)
-    minutes = minutes[valid].reset_index(drop=True)
+    dt_index = dt_index[valid]
 
-    tb = minutes.to_numpy() - PMIN + 1
+    minutes = (dt_index.hour * 60 + dt_index.minute - ET_SESSION_ANCHOR_MINUTES) % 1440
+    tb = minutes.to_numpy(dtype="float64") - PMIN + 1
     is_pre = (tb >= PRE_TB_MIN) & (tb <= PRE_TB_MAX)
 
     if session_date is not None:
-        dates = _frame_dates(frame[TIME_KEY_COLUMN])
-        keep = (dates == session_date).to_numpy()
+        keep = dt_index.date == session_date
         # 限定到当日：盘前段必须整段都在当日，否则统计会串到前一天
         is_pre = is_pre & keep
         if not is_pre.any():
@@ -141,8 +144,6 @@ def compute_premarket_levels(data, session_date=None):
     # 段 ID 只在盘前行上递增：**非盘前行必须排除**，
     # 否则后面的正常盘会被算进上一段盘前（PM_HIGH 直接变成全天最高）。
     seg_id = np.where(is_pre, np.cumsum(starts), -1)
-    seg_max = pd.Series(high).groupby(seg_id).transform("max").to_numpy()
-    seg_min = pd.Series(low).groupby(seg_id).transform("min").to_numpy()
 
     # 只取**最后一个**盘前段（当日盘前，而非几天前的）
     last_seg = seg_id[is_pre].max() if is_pre.any() else None

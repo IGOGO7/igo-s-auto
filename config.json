@@ -1,0 +1,15 @@
+{
+  "futu_host": "127.0.0.1",
+  "futu_port": 11111,
+  "futu_long_group_name": "L",
+  "futu_etf_group_name": "ETF",
+  "screen_min_price": 30.0,
+  "screen_min_market_val_b": 10.0,
+  "screen_min_pre_turnover_m": 20.0,
+  "lqual_min_market_val_b": 20.0,
+  "lqual_min_avg_volume_m": 5.0,
+  "lqual_avg_days": 20,
+  "pm_refresh_seconds": 30,
+  "alert_poll_seconds": 10,
+  "alert_flash_seconds": 60
+}
